@@ -84,9 +84,12 @@
 
 // 下り坂の減速(pattern 11)。エンコーダ値が DOWNHILL_ENC を超えると、超えたぶん × DOWNHILL_GAIN %
 // だけ出力を下げる(最小 DOWNHILL_MIN_POWER %)
-#define DOWNHILL_ENC 33
-#define DOWNHILL_GAIN 2
-#define DOWNHILL_MIN_POWER 70
+// ↓ 速度の上限としても使う。満充電・モータが冷えているときは同じ指令でも速く走り(14:40 の走行は
+//   エンコーダ 26 以上が 60%、32 以上が 36%。それまでは 26% と 5.8%)、速度 26〜31 で |d23|>40 が
+//   32%(以前 12.7%)とカーブがふらついたため、33 / 2 / 70 から 28 / 3 / 64 にした
+#define DOWNHILL_ENC 28
+#define DOWNHILL_GAIN 3
+#define DOWNHILL_MIN_POWER 64
 
 // カーブの減速(pattern 11)。|allDeviation[23]| が CURVE_SLOW_DEV を超えると、超えたぶん ×
 // CURVE_SLOW_RATE_PERCENT % だけ出力を下げる(最小 CURVE_SLOW_MIN_POWER)。偏差 60 で約 9% 下がる
@@ -1371,7 +1374,7 @@ void intTimer(void)
                 // 旋回後、新しい車線に十分寄れておらず、元の車線のラインが画面の左に残って、
                 // それに捕まって左へ切り戻される(ログ data0002/0008: 旋回後に d23 が +44〜+76、舵は -15〜-20)。
                 // 実車所見も「ハンドルの切りが足りない」のため、-19 から -22 に増やした
-                laneHandleVal = -20; // -28 から。曲げすぎのため、実車所見の 20 くらいにした
+                laneHandleVal = -23; // -20 から。もう少し曲げたい(実車所見)
                 laneMotorPowerLeft = 85; // 78 では旋回中に車が止まりかけた(エンコーダ 10,4,0,0,0。ログ data0005)ため 85 に戻した
                 laneMotorPowerRight = -20;
                 // pattern 55 は laneMotorPowerRight ではなく laneCounterMotorPowerRight を使う(従来は未代入で 0)。
