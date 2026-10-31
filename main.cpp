@@ -73,6 +73,12 @@
 #define DOWNHILL_GAIN 2
 #define DOWNHILL_MIN_POWER 70
 
+// カーブの減速(pattern 11)。|allDeviation[23]| が CURVE_SLOW_DEV を超えると、超えたぶん ×
+// CURVE_SLOW_RATE_PERCENT % だけ出力を下げる(最小 CURVE_SLOW_MIN_POWER)。偏差 60 で約 9% 下がる
+#define CURVE_SLOW_DEV 30
+#define CURVE_SLOW_RATE_PERCENT 30
+#define CURVE_SLOW_MIN_POWER 70
+
 //------------------------------------------------------------------//
 // マスク値設定 ×：マスクあり(無効)　○：マスク無し(有効)
 //------------------------------------------------------------------//
@@ -1301,7 +1307,10 @@ void intTimer(void)
                 encoder.clear();
                 pattern = 51;
                 laneStraightMotorPower = 80;
-                laneDistance = 100; // 140 から短縮(旋回後に右へ行き過ぎて内側に落ちるため。実車所見のとおり継続時間を試す)
+                // 100 から短縮。旋回後の約 100〜200ms は画面に線が写らず、さらに新しい車線のラインが画面の
+                // 右端(x=154)から寄ってくる間も舵 0 で直進し、右へ進みすぎてラインを飛び越えて落ちた
+                // (ログ data0014)。実車所見のとおり、曲げる時間を短くする
+                laneDistance = 80;
 
                 // 旋回後、新しい車線に十分寄れておらず、元の車線のラインが画面の左に残って、
                 // それに捕まって左へ切り戻される(ログ data0002/0008: 旋回後に d23 が +44〜+76、舵は -15〜-20)。
@@ -1352,6 +1361,24 @@ void intTimer(void)
             if (motorSpeed < DOWNHILL_MIN_POWER)
             {
                 motorSpeed = DOWNHILL_MIN_POWER;
+            }
+        }
+        // カーブ(偏差が大きいとき)を少し減速する。高速(エンコーダ 27〜32)のままだと偏差が
+        // -64〜+58 を約0.4秒周期で振れた(ログ data0014)ため、|d23| が CURVE_SLOW_DEV を超えたぶん
+        // × CURVE_SLOW_RATE_PERCENT % だけ出力を下げる(最小 CURVE_SLOW_MIN_POWER)
+        {
+            int curveAbsDev = abs(allDeviation[23]);
+            if (curveAbsDev > CURVE_SLOW_DEV)
+            {
+                int curvePower = motorSpeed - (curveAbsDev - CURVE_SLOW_DEV) * CURVE_SLOW_RATE_PERCENT / 100;
+                if (curvePower < CURVE_SLOW_MIN_POWER)
+                {
+                    curvePower = CURVE_SLOW_MIN_POWER;
+                }
+                if (curvePower < motorSpeed)
+                {
+                    motorSpeed = curvePower;
+                }
             }
         }
         motor(motorSpeed, motorSpeed);
