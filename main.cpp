@@ -1232,7 +1232,7 @@ void intTimer(void)
                 encoder.clear();
                 pattern = 51;
                 laneStraightMotorPower = 80;
-                laneDistance = 125;
+                laneDistance = 140; // 125 から延長(速度を 88 に上げたら右レーンチェンジで曲がり足りなくなったため。ログ data0002)
 
                 laneHandleVal = -20;
                 laneMotorPowerLeft = 85;
@@ -1269,7 +1269,7 @@ void intTimer(void)
             motorSpeed = motorNul;
         }
         motor(motorSpeed, motorSpeed);
-        myHandleVal = allDeviation[23] * 0.28;
+        myHandleVal = allDeviation[23] * 0.35; // ゲイン 0.28 から上げた(ログ data0002: 偏差 -52 でも舵 14 でカーブを曲がり切れなかった)
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= COURSE_END_COUNT)
@@ -1310,7 +1310,10 @@ void intTimer(void)
     case 23:
         // クロスライン後のトレース、クランク検出
 
-        if (lineflag_left)//&&!lineflag_right)
+        // 左右のフラグが同時に立ったとき(クロスライン通過直後など)は、従来は常に左を優先していて、
+        // 右クランクで反対(左)に曲がることがあった。同時のときは、閾値を超えた画素数が多い側を採用する
+        // (同数は従来どおり左)
+        if (lineflag_left && (!lineflag_right || lineDbgLeft >= lineDbgRight))
         {
             // while (1) {
             //     motor(0, 0);
@@ -1325,7 +1328,7 @@ void intTimer(void)
             encoder.clear();
             break;
         }
-        if (lineflag_right)//&&!lineflag_left)
+        if (lineflag_right && (!lineflag_left || lineDbgRight > lineDbgLeft))
         {
 
             // 右クランクと判断
