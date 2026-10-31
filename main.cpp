@@ -60,6 +60,11 @@
 #define LINE_BLANK_MAX_MS 100
 #define LINE_BLANK_CAP_MS 600
 
+// 偏差が大きく外れた直後の、片側ハーフライン(レーンチェンジ)の検出を無視する条件。
+// |allDeviation[23]| が LINE_DEV_BIG 以上になってから LINE_DEV_BIG_HOLD_MS の間は受け付けない
+#define LINE_DEV_BIG 45
+#define LINE_DEV_BIG_HOLD_MS 800
+
 // レーンチェンジ中の速度維持(pattern 52, 53)。上りなどで速度が落ちて止まると、旋回しても
 // 曲がれない(ログ data0006: 52 でエンコーダ 23 -> 0、旋回(55)の間も 0 のまま)。
 // エンコーダ値が LANE_HOLD_TARGET を下回った分だけ出力を足す。速いときは基本出力のまま
@@ -334,6 +339,7 @@ volatile unsigned char lineDbgRowLeft[LINE_DBG_ROWS];
 volatile unsigned char lineDbgRowRight[LINE_DBG_ROWS];
 // ライン(中心線を含む白)を見失っていた時間の目安。見失い中の片側ハーフライン検出を無視するのに使う
 volatile int lineBlankMs;
+volatile int lineDevBigMs; // 直前に偏差が大きく外れていた時間の目安(0 なら外れていない)
 volatile int crankScoreLeft;  // pattern 23 の間に見えた左側の線の最大画素数(クランクの向きの判定用)
 volatile int crankScoreRight; // 同、右側
 volatile unsigned char lineDbgImage[LINE_DBG_IMAGE_N];
@@ -1159,6 +1165,19 @@ void intTimer(void)
         lineBlankMs--;
     }
 
+    // 直前に偏差が大きく外れていたか(1ms ごと)。|d23| が LINE_DEV_BIG 以上になったら
+    // LINE_DEV_BIG_HOLD_MS を設定し、以後は 1ms ごとに減らす。坂下で車が大きくずれ、ラインを
+    // 取り戻す途中の斜めの線をハーフラインと誤検出しないために使う
+    // (ログ data0017/0021: 直前1秒の |d23| 最大が 54, 62。本物のレーンチェンジは 21〜35)
+    if (abs(allDeviation[23]) >= LINE_DEV_BIG)
+    {
+        lineDevBigMs = LINE_DEV_BIG_HOLD_MS;
+    }
+    else if (lineDevBigMs > 0)
+    {
+        lineDevBigMs--;
+    }
+
     if (debug_mode != 0 || initFlag != 0)
     {
         return; // デバッグモードなら、ここで割り込み終了
@@ -1316,7 +1335,7 @@ void intTimer(void)
             // 片側だけのハーフライン(レーンチェンジ)は、ラインを見失っていた直後は受け付けない。
             // 本物のレーンチェンジのハーフラインは、直前 500ms は中心線が見えていた(6件すべて)。
             // 左右同時(クロスライン)は、中心線が無いのが正常なので、この条件の対象外
-            if (lineflag_right && (lineflag_left || lineBlankMs < LINE_BLANK_MAX_MS))
+            if (lineflag_right && (lineflag_left || (lineBlankMs < LINE_BLANK_MAX_MS && lineDevBigMs == 0)))
             {
                 encoder.clear();
                 pattern = 51;
@@ -1324,19 +1343,19 @@ void intTimer(void)
                 // 100 から短縮。旋回後の約 100〜200ms は画面に線が写らず、さらに新しい車線のラインが画面の
                 // 右端(x=154)から寄ってくる間も舵 0 で直進し、右へ進みすぎてラインを飛び越えて落ちた
                 // (ログ data0014)。実車所見のとおり、曲げる時間を短くする
-                laneDistance = 110; // 80 から延長。80 では曲げなさすぎて落ちた(実車所見、ログ data0017/0018)
+                laneDistance = 95; // 110 から短縮(舵 -28 では曲げすぎ。実車所見)
 
                 // 旋回後、新しい車線に十分寄れておらず、元の車線のラインが画面の左に残って、
                 // それに捕まって左へ切り戻される(ログ data0002/0008: 旋回後に d23 が +44〜+76、舵は -15〜-20)。
                 // 実車所見も「ハンドルの切りが足りない」のため、-19 から -22 に増やした
-                laneHandleVal = -28; // -25 から。曲げなさすぎて落ちたため(実車所見)。HANDLE_MAX_ANGLE(30)以内
+                laneHandleVal = -20; // -28 から。曲げすぎのため、実車所見の 20 くらいにした
                 laneMotorPowerLeft = 85; // 78 では旋回中に車が止まりかけた(エンコーダ 10,4,0,0,0。ログ data0005)ため 85 に戻した
                 laneMotorPowerRight = -20;
                 // pattern 55 は laneMotorPowerRight ではなく laneCounterMotorPowerRight を使う(従来は未代入で 0)。
                 // もう少し曲げたいため、右輪を少し逆転させる(-10)
                 laneCounterMotorPowerRight = -10;
             }
-            if (lineflag_left && (lineflag_right || lineBlankMs < LINE_BLANK_MAX_MS))
+            if (lineflag_left && (lineflag_right || (lineBlankMs < LINE_BLANK_MAX_MS && lineDevBigMs == 0)))
             {
                 encoder.clear();
                 pattern = 51;
