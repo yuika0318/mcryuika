@@ -1251,8 +1251,10 @@ void intTimer(void)
                 laneStraightMotorPower = 80;
                 laneDistance = 140; // 125 から延長(速度を 88 に上げたら右レーンチェンジで曲がり足りなくなったため。ログ data0002)
 
-                laneHandleVal = -20;
-                laneMotorPowerLeft = 85;
+                // 旋回後に新しい車線のラインへ戻るとき、右へ行き過ぎて内側に落ちた
+                // (ログ data0002: 偏差 d23 が -25 から +71 へ振れる)ため、舵とモータを少し下げた
+                laneHandleVal = -19; // -20 から
+                laneMotorPowerLeft = 78; // 85 から
                 laneMotorPowerRight = -20;
             }
             if (lineflag_left)
