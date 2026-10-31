@@ -73,6 +73,22 @@
 #define DOWNHILL_GAIN 2
 #define DOWNHILL_MIN_POWER 70
 
+// 舵のゲインを偏差の大きさで変える(pattern 11)。偏差が STEER_GAIN_KNEE までは STEER_GAIN_BASE、
+// それを超えたぶんは 1 あたり STEER_GAIN_SLOPE を足す(最大 STEER_GAIN_EXTRA_MAX)。
+// 根拠: ゲインを固定すると、直線ではふらつかない値(約0.29)だと、カーブで偏差が 40〜60 のまま
+// 舵が 10〜19 しか切れず、壁にこすって止まる(ログ data0009)ため
+#define STEER_GAIN_BASE 0.29f
+#define STEER_GAIN_KNEE 20
+#define STEER_GAIN_SLOPE 0.004f
+#define STEER_GAIN_EXTRA_MAX 0.12f
+
+// クランク手前(pattern 22, 23)の速度をそろえる。エンコーダ値が CRANK_HOLD_TARGET を超えたぶん ×
+// CRANK_HOLD_GAIN だけ出力を下げる(最小 CRANK_HOLD_MIN)。クランク開始直前の速度が 24 以上だと
+// 右・左とも曲がり損ねた(ログ data0004, 0006, 0009)。従来は 22, 23 でほとんど減速していなかった
+#define CRANK_HOLD_TARGET 15
+#define CRANK_HOLD_GAIN 4
+#define CRANK_HOLD_MIN -20
+
 //------------------------------------------------------------------//
 // マスク値設定 ×：マスクあり(無効)　○：マスク無し(有効)
 //------------------------------------------------------------------//
@@ -164,6 +180,7 @@ unsigned char pushsw_get(void);
 void motor(int accele_l, int accele_r);
 void handle(int angle);
 int laneHoldPower(int basePower);
+int crankHoldPower(int basePower);
 unsigned char dipsw_get(void);
 unsigned char shikiichi_henkan(int gyou, int s, int sa);
 char getImage(int ix, int iy);
@@ -1358,7 +1375,21 @@ void intTimer(void)
         // ゲイン: 0.28 だとカーブで大きくずれ(|d23|>40 が17%)、0.35 だと蛇行が増えた(舵の符号反転が
         // 0.3回/秒 から 0.5〜1.4回/秒、ログ data0001〜0006)。中間の 0.31 にしたが、実車でまだ
         // 高いとの所見のため 0.295 にした
-        myHandleVal = allDeviation[23] * 0.296; // 実車所見で 0.296 に変更(0.292 でふらついたため。ただしログでは 0.292 の符号反転が 0.68〜0.91回/秒で、0.295 の 0.25〜0.34 より多かった)
+        {
+            // 偏差の大きさでゲインを変える(定義 STEER_GAIN_* を参照)
+            int steerAbsDev = abs(allDeviation[23]);
+            float steerGain = STEER_GAIN_BASE;
+            if (steerAbsDev > STEER_GAIN_KNEE)
+            {
+                float steerExtra = (steerAbsDev - STEER_GAIN_KNEE) * STEER_GAIN_SLOPE;
+                if (steerExtra > STEER_GAIN_EXTRA_MAX)
+                {
+                    steerExtra = STEER_GAIN_EXTRA_MAX;
+                }
+                steerGain += steerExtra;
+            }
+            myHandleVal = allDeviation[23] * steerGain;
+        }
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= COURSE_END_COUNT)
@@ -1382,7 +1413,7 @@ void intTimer(void)
         // クロスラインを読み飛ばす
         // motor(0, 0);
         // break;
-        motor(60, 60);
+        motor(crankHoldPower(60), crankHoldPower(60));
         myHandleVal = allDeviation[20] * 0.2;
         handle(myHandleVal);
         if (cnt1>= 130 && !lineflag_left && !lineflag_right)
@@ -1452,7 +1483,7 @@ void intTimer(void)
         {
             crankScoreRight = lineDbgRight;
         }
-        motor(45, 45);
+        motor(crankHoldPower(45), crankHoldPower(45));
         myHandleVal = allDeviation[20] * 0.2;
         handle(myHandleVal);
         break;
@@ -1461,7 +1492,7 @@ void intTimer(void)
         // 左クランククリア処理　安定するまで少し待つ
 
         led_m(100, 1, 0, 1);
-        if (cnt1>= 375) // 410 から短縮(満充電での曲がりすぎ対策)
+        if (cnt1>= 390) // 410 → 375 では曲がらなくなったため、中間の 390 にした(ログ data0009)
         {
             //while(1) motor(0, 0);
             encoder.clear();
@@ -1744,6 +1775,25 @@ int laneHoldPower(int basePower)
     if (power > LANE_HOLD_MAX)
     {
         power = LANE_HOLD_MAX;
+    }
+    return power;
+}
+
+//------------------------------------------------------------------//
+// crankHoldPower Function
+// クランク手前(pattern 22, 23)の出力。速いときは、超えたぶんだけ basePower から下げる
+//------------------------------------------------------------------//
+int crankHoldPower(int basePower)
+{
+    int power = basePower - ((int)encoder.getCnt() - CRANK_HOLD_TARGET) * CRANK_HOLD_GAIN;
+
+    if (power > basePower)
+    {
+        power = basePower;
+    }
+    if (power < CRANK_HOLD_MIN)
+    {
+        power = CRANK_HOLD_MIN;
     }
     return power;
 }
