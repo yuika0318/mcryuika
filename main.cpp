@@ -105,6 +105,8 @@
 // 左右の全幅の横線が、この時間(ms)以内に両方出たら、クロスラインと見なす
 // (ログ: クロス -> クランクの正しい遷移では当てはまり、本物のレーンチェンジ11件では当てはまらない)
 #define CROSS_EVIDENCE_MS 170
+// クロスラインの見逃しの判定に使う、全幅の横線の山(片側の窓の画素数の最大。窓は 27 画素)
+#define CROSS_FULL_PEAK 27
 
 // カーブの減速(pattern 11)。|allDeviation[23]| が CURVE_SLOW_DEV を超えると、超えたぶん ×
 // CURVE_SLOW_RATE_PERCENT % だけ出力を下げる(最小 CURVE_SLOW_MIN_POWER)。偏差 60 で約 9% 下がる
@@ -211,6 +213,7 @@ int laneTurnPower(int basePower);
 int crankDrivePower(int basePower);
 int lineBarPeak(bool leftSide);
 bool lineCrossSeen(void);
+int lineBarPeakRow(bool leftSide);
 unsigned char dipsw_get(void);
 unsigned char shikiichi_henkan(int gyou, int s, int sa);
 char getImage(int ix, int iy);
@@ -373,6 +376,8 @@ volatile int lineDevBigMs; // 直前に偏差が大きく外れていた時間�
 volatile int crankStallMs; // pattern 22, 23 で、車がほぼ止まっている時間(ms)
 volatile int leftBarMs;    // 左側で全幅の横線が出てからの時間の目安(ms)
 volatile int rightBarMs;   // 同、右側
+volatile int leftBarRow;   // その横線が出た行の番号(LINE_DBG_ROWS の添え字)
+volatile int rightBarRow;  // 同、右側
 volatile int crankScoreLeft;  // pattern 23 の間に見えた左側の線の最大画素数(クランクの向きの判定用)
 volatile int crankScoreRight; // 同、右側
 volatile unsigned char lineDbgImage[LINE_DBG_IMAGE_N];
@@ -1211,19 +1216,23 @@ void intTimer(void)
         lineDevBigMs--;
     }
 
-    // 左右それぞれで、全幅の横線(縦方向の山が LINE_BAR_CLEAR_PEAK 以上)が出てからの時間の目安(1ms ごと)。
-    // 両方が CROSS_EVIDENCE_MS 以内に出たら、クロスラインと見なす(lineCrossSeen)
-    if (lineBarPeak(true) >= LINE_BAR_CLEAR_PEAK)
+    // 左右それぞれで、全幅(縦方向の山が CROSS_FULL_PEAK)の横線が出てからの時間と、その行の番号の記録(1ms ごと)。
+    // 左右が CROSS_EVIDENCE_MS 以内に、同じ高さ(行の番号の差が 1 以内)で出たら、クロスラインと見なす
+    // (lineCrossSeen)。25 以上や、高さを問わない条件だと、遠い行の別の線と組み合わさって、本物の
+    // ハーフラインをクロスラインと誤認した(ログ data0051@7043)ため
+    if (lineBarPeak(true) >= CROSS_FULL_PEAK)
     {
         leftBarMs = CROSS_EVIDENCE_MS;
+        leftBarRow = lineBarPeakRow(true);
     }
     else if (leftBarMs > 0)
     {
         leftBarMs--;
     }
-    if (lineBarPeak(false) >= LINE_BAR_CLEAR_PEAK)
+    if (lineBarPeak(false) >= CROSS_FULL_PEAK)
     {
         rightBarMs = CROSS_EVIDENCE_MS;
+        rightBarRow = lineBarPeakRow(false);
     }
     else if (rightBarMs > 0)
     {
@@ -1907,11 +1916,29 @@ int lineBarPeak(bool leftSide)
     return peak;
 }
 
+// 縦方向の山が最大になった行の番号(LINE_DBG_ROWS の添え字)
+int lineBarPeakRow(bool leftSide)
+{
+    int peak = -1;
+    int row = 0;
+
+    for (int i = 0; i < LINE_DBG_ROWS; i++)
+    {
+        int v = leftSide ? lineDbgRowLeft[i] : lineDbgRowRight[i];
+        if (v > peak)
+        {
+            peak = v;
+            row = i;
+        }
+    }
+    return row;
+}
+
 // クロスラインを見たか: 検出の行で左右が同時に立った(lineflag_cross)、または、直前に左右とも
 // 全幅の横線が出た(別々のフレームでもよい)
 bool lineCrossSeen(void)
 {
-    return lineflag_cross || (leftBarMs > 0 && rightBarMs > 0);
+    return lineflag_cross || (leftBarMs > 0 && rightBarMs > 0 && abs(leftBarRow - rightBarRow) <= 1);
 }
 
 int crankDrivePower(int basePower)
