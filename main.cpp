@@ -68,6 +68,10 @@
 // クロスライン後(pattern 22, 23)に、車がほぼ止まっていたら出力を上げて、動かす。
 // エンコーダ値が 1 以下の状態が CRANK_STALL_MS 続いたら、出力を CRANK_STALL_POWER にする
 #define CRANK_STALL_MS 200
+
+// 低速のときの出力の引き上げ(pattern 11)。エンコーダ値が LOWSPEED_ENC を下回ったぶん × LOWSPEED_GAIN
+#define LOWSPEED_ENC 10
+#define LOWSPEED_GAIN 3
 #define CRANK_STALL_POWER 85
 
 // レーンチェンジ中の速度維持(pattern 52, 53)。上りなどで速度が落ちて止まると、旋回しても
@@ -1372,7 +1376,7 @@ void intTimer(void)
                 laneMotorPowerRight = -20;
                 // pattern 55 は laneMotorPowerRight ではなく laneCounterMotorPowerRight を使う(従来は未代入で 0)。
                 // もう少し曲げたいため、右輪を少し逆転させる(-10)
-                laneCounterMotorPowerRight = -10;
+                laneCounterMotorPowerRight = -25; // -10 から。旋回後もラインが右(x=90〜120)に残る(d23 が -20〜-40)ため、内側モータをさらに逆転(実車所見、ログ data0033/0034)
             }
             if (lineflag_left && (lineflag_right || (lineBlankMs < LINE_BLANK_MAX_MS && lineDevBigMs == 0)))
             {
@@ -1435,6 +1439,18 @@ void intTimer(void)
                 {
                     motorSpeed = curvePower;
                 }
+            }
+        }
+        // 低速のときは出力を引き上げる。右クランクの出口から約 420 カウント先などで、モータ指令が
+        // 88% のままエンコーダが 14 -> 13 -> 11 -> ... -> 0 と滑らかに失速して止まった
+        // (ログ data0033/0035/0032。急停止ではなく失速の形)。エンコーダ値が LOWSPEED_ENC を下回ったぶん ×
+        // LOWSPEED_GAIN だけ上げる(最大 100%)
+        if ((int)encoder.getCnt() < LOWSPEED_ENC)
+        {
+            motorSpeed += (LOWSPEED_ENC - (int)encoder.getCnt()) * LOWSPEED_GAIN;
+            if (motorSpeed > MAX_MOTOR_POWER)
+            {
+                motorSpeed = MAX_MOTOR_POWER;
             }
         }
         motor(motorSpeed, motorSpeed);
