@@ -1252,7 +1252,7 @@ void intTimer(void)
         }
         
         motorTarget = 65; // エンコーダー目標値
-        motorAcsel = 82;  // アクセル値
+        motorAcsel = 88;  // アクセル値(82 から上げた。実車所見「スピードをもう少し上げてよい」)
         motorBreake = 52; // ブレーキ値
         motorNul = 65;    // ニュートラル値
 
@@ -1445,7 +1445,7 @@ void intTimer(void)
 
         motor(laneStraightMotorPower, laneStraightMotorPower);
        //while(1) motor(0, 0);
-        if (cnt1 >= 55)
+        if (cnt1 >= 35) // 55 から短縮(左右とも曲がり始めを早める。実車所見)
         {
 
             pattern = 55;
