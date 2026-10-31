@@ -67,6 +67,12 @@
 #define LANE_HOLD_GAIN 3
 #define LANE_HOLD_MAX 85
 
+// 下り坂の減速(pattern 11)。エンコーダ値が DOWNHILL_ENC を超えると、超えたぶん × DOWNHILL_GAIN %
+// だけ出力を下げる(最小 DOWNHILL_MIN_POWER %)
+#define DOWNHILL_ENC 33
+#define DOWNHILL_GAIN 2
+#define DOWNHILL_MIN_POWER 70
+
 //------------------------------------------------------------------//
 // マスク値設定 ×：マスクあり(無効)　○：マスク無し(有効)
 //------------------------------------------------------------------//
@@ -1338,6 +1344,16 @@ void intTimer(void)
         {
             motorSpeed = motorNul;
         }
+        // 下り坂で速度が上がりすぎるのを少し抑える。エンコーダ値が DOWNHILL_ENC を超えたぶんだけ
+        // 出力を下げる(ログ: 平坦な高速区間は 30〜36、下り坂は最大 41。33 超は全体の約2%)
+        if (motorSpeed == motorAcsel && encoder.getCnt() > DOWNHILL_ENC)
+        {
+            motorSpeed = motorAcsel - ((int)encoder.getCnt() - DOWNHILL_ENC) * DOWNHILL_GAIN;
+            if (motorSpeed < DOWNHILL_MIN_POWER)
+            {
+                motorSpeed = DOWNHILL_MIN_POWER;
+            }
+        }
         motor(motorSpeed, motorSpeed);
         // ゲイン: 0.28 だとカーブで大きくずれ(|d23|>40 が17%)、0.35 だと蛇行が増えた(舵の符号反転が
         // 0.3回/秒 から 0.5〜1.4回/秒、ログ data0001〜0006)。中間の 0.31 にしたが、実車でまだ
@@ -1415,8 +1431,10 @@ void intTimer(void)
             // 右クランクと判断
             cnt1 = 0;
             led_m(100, 0, 1, 1);
-            handle(-22); // 出口で舵が足りない走行が多いため -21 から 1 増やした(ログ data0009, 0011)
-            motor(100, -90);
+            // 右クランクが曲がらない走行があった(ログ data0004: 出口後もラインが右の x=131 に残り、
+            // 車が止まった。ほかの4回は出口で中央に戻る)。舵を -22 から -24 に、右輪を -90 から -100 にした
+            handle(-24);
+            motor(100, -100);
             pattern = 41;
             encoder.clear();
             break;
