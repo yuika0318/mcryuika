@@ -53,6 +53,16 @@
 // 本物のハーフラインはすべて最大輝度 255(閾値 239)だった
 #define LINE_BRIGHTNESS_MIN 200
 
+// ハーフライン・クロスライン検出を受け付ける偏差 |allDeviation[23]| の上限(pattern 11)
+#define HALFLINE_MAX_DEV 50
+
+// レーンチェンジ中の速度維持(pattern 52, 53)。上りなどで速度が落ちて止まると、旋回しても
+// 曲がれない(ログ data0006: 52 でエンコーダ 23 -> 0、旋回(55)の間も 0 のまま)。
+// エンコーダ値が LANE_HOLD_TARGET を下回った分だけ出力を足す。速いときは基本出力のまま
+#define LANE_HOLD_TARGET 14
+#define LANE_HOLD_GAIN 3
+#define LANE_HOLD_MAX 85
+
 //------------------------------------------------------------------//
 // マスク値設定 ×：マスクあり(無効)　○：マスク無し(有効)
 //------------------------------------------------------------------//
@@ -143,6 +153,7 @@ void led_out(int led);
 unsigned char pushsw_get(void);
 void motor(int accele_l, int accele_r);
 void handle(int angle);
+int laneHoldPower(int basePower);
 unsigned char dipsw_get(void);
 unsigned char shikiichi_henkan(int gyou, int s, int sa);
 char getImage(int ix, int iy);
@@ -294,6 +305,8 @@ volatile int lineDbgLeft;     // 左側で閾値を超えた画素数
 volatile int lineDbgRight;    // 右側で閾値を超えた画素数
 volatile int lineDbgCenter;   // 中心線で閾値を超えた画素数
 volatile int lineDbgCrossThr; // 左右の判定基準(この半分を超えると検出)
+volatile int crankScoreLeft;  // pattern 23 の間に見えた左側の線の最大画素数(クランクの向きの判定用)
+volatile int crankScoreRight; // 同、右側
 volatile unsigned char lineDbgImage[LINE_DBG_IMAGE_N];
 volatile unsigned char lineDbgCenterData[LINE_DBG_CENTER_N];
 
@@ -952,6 +965,7 @@ void intTimer(void)
     static int counter = 0; // Only variable for image process
     unsigned char b;
     int myHandleVal;
+    bool crankLeft, crankRight; // pattern 23 のクランクの向き(switch 内で宣言できないためここで宣言)
 
     cnt1++;
     cnt_msdwritetime++;
@@ -1214,7 +1228,10 @@ void intTimer(void)
 
         crankMotorPowerOUT = 60;
         crankMotorPowerIN = 40;
-        if(cnt1>900)//if(abs(allDeviation[18])<15&&cnt1>2000)//&&encoder.getTotalCount()>400)
+        // 偏差が大きいとき(蛇行して大きくずれたとき)は、画面の端のコースの線が白く広がって
+        // ハーフラインに見えるため、検出しない(ログ data0005: d23 = -74 で左ハーフラインを誤検出)。
+        // 本物の検出時の |d23| は、ログの範囲で 35 以下だった
+        if(cnt1>900 && abs(allDeviation[23]) < HALFLINE_MAX_DEV)//if(abs(allDeviation[18])<15&&cnt1>2000)//&&encoder.getTotalCount()>400)
         {
             // 注意: 以下の3つは if が並列で、後の判定が前の pattern を上書きする。
             // lineflag_cross は left && right のときだけ成立するため、cross のときは
@@ -1269,7 +1286,9 @@ void intTimer(void)
             motorSpeed = motorNul;
         }
         motor(motorSpeed, motorSpeed);
-        myHandleVal = allDeviation[23] * 0.35; // ゲイン 0.28 から上げた(ログ data0002: 偏差 -52 でも舵 14 でカーブを曲がり切れなかった)
+        // ゲイン: 0.28 だとカーブで大きくずれ(|d23|>40 が17%)、0.35 だと蛇行が増えた(舵の符号反転が
+        // 0.3回/秒 から 0.5〜1.4回/秒、ログ data0001〜0006)。中間の 0.31 にした
+        myHandleVal = allDeviation[23] * 0.31;
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= COURSE_END_COUNT)
@@ -1304,16 +1323,22 @@ void intTimer(void)
             pattern = 23;
             cnt1 = 0;
             encoder.clear();
+            crankScoreLeft = 0; // 23 で見えた左右の線の最大画素数をリセット
+            crankScoreRight = 0;
         }
         break;
 
     case 23:
         // クロスライン後のトレース、クランク検出
 
-        // 左右のフラグが同時に立ったとき(クロスライン通過直後など)は、従来は常に左を優先していて、
-        // 右クランクで反対(左)に曲がることがあった。同時のときは、閾値を超えた画素数が多い側を採用する
-        // (同数は従来どおり左)
-        if (lineflag_left && (!lineflag_right || lineDbgLeft >= lineDbgRight))
+        // 左右のフラグが同時に立ったとき(全幅の線)は、従来は常に左を優先していて、右クランクで
+        // 反対(左)に曲がった(ログ data0003, 0005)。本物の片側ハーフラインの画素数が基準に
+        // あと 1〜2 足りずに(右 24, 25、基準は 26)見逃され、次の全幅の線で左になっていた。
+        // 全幅のときは、23 の間に見えた片側の最大画素数(crankScoreLeft / Right)が多い側を採用する
+        // (同数は従来どおり左)。片側だけのときは従来どおり
+        crankLeft = lineflag_left && (!lineflag_right || crankScoreLeft >= crankScoreRight);
+        crankRight = lineflag_right && (!lineflag_left || crankScoreRight > crankScoreLeft);
+        if (crankLeft)
         {
             // while (1) {
             //     motor(0, 0);
@@ -1328,7 +1353,7 @@ void intTimer(void)
             encoder.clear();
             break;
         }
-        if (lineflag_right && (!lineflag_left || lineDbgRight > lineDbgLeft))
+        if (crankRight)
         {
 
             // 右クランクと判断
@@ -1343,6 +1368,15 @@ void intTimer(void)
         else if (encoder.getTotalCount() >= 700)
         {
             pattern = 11;
+        }
+        // 判定しなかったフレームの、左右の線の画素数の最大を覚えておく
+        if (lineDbgLeft > crankScoreLeft)
+        {
+            crankScoreLeft = lineDbgLeft;
+        }
+        if (lineDbgRight > crankScoreRight)
+        {
+            crankScoreRight = lineDbgRight;
         }
         motor(45, 45);
         myHandleVal = allDeviation[20] * 0.2;
@@ -1386,7 +1420,7 @@ void intTimer(void)
     case 52:
         // ハーフラインを読み飛ばす
 
-        motor(40, 40);
+        motor(laneHoldPower(40), laneHoldPower(40));
         myHandleVal = allDeviation[28] * 0.32;
         handle(myHandleVal);
         if (cnt1 >= lineSkipDistance && !lineflag_left && !lineflag_right)
@@ -1435,7 +1469,7 @@ void intTimer(void)
             cnt1 = 0;
             break;
         }
-        motor(60, 60);
+        motor(laneHoldPower(60), laneHoldPower(60));
         myHandleVal = allDeviation[28] * 0.2;
         handle(myHandleVal);
         
@@ -1619,6 +1653,25 @@ void motor(int accele_l, int accele_r)
         Right_motor_signal = 1;
         MTU2TGRD_4 = (long)(MOTOR_PWM_CYCLE - 1) * (-accele_r) / 100;
     }
+}
+
+//------------------------------------------------------------------//
+// laneHoldPower Function
+// レーンチェンジ中(pattern 52, 53)の出力。速度が落ちたぶんだけ basePower に足す
+//------------------------------------------------------------------//
+int laneHoldPower(int basePower)
+{
+    int power = basePower + (LANE_HOLD_TARGET - (int)encoder.getCnt()) * LANE_HOLD_GAIN;
+
+    if (power < basePower)
+    {
+        power = basePower;
+    }
+    if (power > LANE_HOLD_MAX)
+    {
+        power = LANE_HOLD_MAX;
+    }
+    return power;
 }
 
 //------------------------------------------------------------------//
