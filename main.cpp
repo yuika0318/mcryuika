@@ -1287,8 +1287,9 @@ void intTimer(void)
         }
         motor(motorSpeed, motorSpeed);
         // ゲイン: 0.28 だとカーブで大きくずれ(|d23|>40 が17%)、0.35 だと蛇行が増えた(舵の符号反転が
-        // 0.3回/秒 から 0.5〜1.4回/秒、ログ data0001〜0006)。中間の 0.31 にした
-        myHandleVal = allDeviation[23] * 0.31;
+        // 0.3回/秒 から 0.5〜1.4回/秒、ログ data0001〜0006)。中間の 0.31 にしたが、実車でまだ
+        // 高いとの所見のため 0.295 にした
+        myHandleVal = allDeviation[23] * 0.295;
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= COURSE_END_COUNT)
