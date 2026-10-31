@@ -1300,7 +1300,7 @@ void intTimer(void)
                 // 旋回後、新しい車線に十分寄れておらず、元の車線のラインが画面の左に残って、
                 // それに捕まって左へ切り戻される(ログ data0002/0008: 旋回後に d23 が +44〜+76、舵は -15〜-20)。
                 // 実車所見も「ハンドルの切りが足りない」のため、-19 から -22 に増やした
-                laneHandleVal = -22;
+                laneHandleVal = -25; // -22 から。旋回後も新しい車線のラインが右に残る(d23 が -25〜-43 のまま)ため
                 laneMotorPowerLeft = 85; // 78 では旋回中に車が止まりかけた(エンコーダ 10,4,0,0,0。ログ data0005)ため 85 に戻した
                 laneMotorPowerRight = -20;
                 // pattern 55 は laneMotorPowerRight ではなく laneCounterMotorPowerRight を使う(従来は未代入で 0)。
@@ -1400,7 +1400,9 @@ void intTimer(void)
             // 左クランクと判断]
             cnt1 = 0;
             led_m(100, 1, 1, 0);
-            handle(25);
+            // バッテリーが満充電だと左クランクで曲がりすぎる(ログ 新カード data0001: 出口の d23 が -67)ため、
+            // 舵を 25 から 24 に、継続(pattern 31)を 410ms から 375ms に下げた
+            handle(24);
         
             motor(-100, 100);
             pattern = 31;
@@ -1441,7 +1443,7 @@ void intTimer(void)
         // 左クランククリア処理　安定するまで少し待つ
 
         led_m(100, 1, 0, 1);
-        if (cnt1>= 410)
+        if (cnt1>= 375) // 410 から短縮(満充電での曲がりすぎ対策)
         {
             //while(1) motor(0, 0);
             encoder.clear();
