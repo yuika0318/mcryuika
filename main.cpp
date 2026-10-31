@@ -72,6 +72,7 @@
 // 低速のときの出力の引き上げ(pattern 11)。エンコーダ値が LOWSPEED_ENC を下回ったぶん × LOWSPEED_GAIN
 #define LOWSPEED_ENC 10
 #define LOWSPEED_GAIN 3
+#define LOWSPEED_MAX_POWER 94 // 動き出しが急で蛇行する(満充電、ログ data0044)ため、上限を 100 から 94 に
 #define CRANK_STALL_POWER 85
 
 // クランク手前(pattern 22, 23)の速度をそろえる。エンコーダ値が CRANK_HOLD_TARGET を超えたぶん ×
@@ -93,9 +94,13 @@
 // ↓ 速度の上限としても使う。満充電・モータが冷えているときは同じ指令でも速く走り(14:40 の走行は
 //   エンコーダ 26 以上が 60%、32 以上が 36%。それまでは 26% と 5.8%)、速度 26〜31 で |d23|>40 が
 //   32%(以前 12.7%)とカーブがふらついたため、33 / 2 / 70 から 28 / 3 / 64 にした
-#define DOWNHILL_ENC 28
-#define DOWNHILL_GAIN 3
-#define DOWNHILL_MIN_POWER 64
+// 満充電で暴走気味のため、さらに 28 / 3 / 64 から 25 / 4 / 60 にした
+#define DOWNHILL_ENC 25
+#define DOWNHILL_GAIN 4
+#define DOWNHILL_MIN_POWER 60
+
+// はっきりした横線と見なす縦方向の山(片側の窓の最大画素数)
+#define LINE_BAR_CLEAR_PEAK 25
 
 // カーブの減速(pattern 11)。|allDeviation[23]| が CURVE_SLOW_DEV を超えると、超えたぶん ×
 // CURVE_SLOW_RATE_PERCENT % だけ出力を下げる(最小 CURVE_SLOW_MIN_POWER)。偏差 60 で約 9% 下がる
@@ -200,6 +205,7 @@ void handle(int angle);
 int laneHoldPower(int basePower);
 int laneTurnPower(int basePower);
 int crankDrivePower(int basePower);
+int lineBarPeak(bool leftSide);
 unsigned char dipsw_get(void);
 unsigned char shikiichi_henkan(int gyou, int s, int sa);
 char getImage(int ix, int iy);
@@ -1368,7 +1374,9 @@ void intTimer(void)
             // 片側だけのハーフライン(レーンチェンジ)は、ラインを見失っていた直後は受け付けない。
             // 本物のレーンチェンジのハーフラインは、直前 500ms は中心線が見えていた(6件すべて)。
             // 左右同時(クロスライン)は、中心線が無いのが正常なので、この条件の対象外
-            if (lineflag_right && (lineflag_left || (lineBlankMs < LINE_BLANK_MAX_MS && lineDevBigMs == 0)))
+            // はっきりした横線(縦方向の山が LINE_BAR_CLEAR_PEAK 以上)は、2つのガードを素通りさせる
+            // (ログ data0044/0045: ガードが本物の左・右ハーフラインを止めていた)
+            if (lineflag_right && (lineflag_left || (lineBlankMs < LINE_BLANK_MAX_MS && lineDevBigMs == 0) || lineBarPeak(false) >= LINE_BAR_CLEAR_PEAK))
             {
                 encoder.clear();
                 pattern = 51;
@@ -1388,7 +1396,7 @@ void intTimer(void)
                 // もう少し曲げたいため、右輪を少し逆転させる(-10)
                 laneCounterMotorPowerRight = -25; // -10 から。旋回後もラインが右(x=90〜120)に残る(d23 が -20〜-40)ため、内側モータをさらに逆転(実車所見、ログ data0033/0034)
             }
-            if (lineflag_left && (lineflag_right || (lineBlankMs < LINE_BLANK_MAX_MS && lineDevBigMs == 0)))
+            if (lineflag_left && (lineflag_right || (lineBlankMs < LINE_BLANK_MAX_MS && lineDevBigMs == 0) || lineBarPeak(true) >= LINE_BAR_CLEAR_PEAK))
             {
                 encoder.clear();
                 pattern = 51;
@@ -1403,7 +1411,7 @@ void intTimer(void)
         }
         
         motorTarget = 65; // エンコーダー目標値
-        motorAcsel = 88;  // アクセル値(82 から上げた。実車所見「スピードをもう少し上げてよい」)
+        motorAcsel = 84;  // アクセル値(88 から下げた。満充電で暴走気味のため。実車所見)
         motorBreake = 52; // ブレーキ値
         motorNul = 65;    // ニュートラル値
 
@@ -1458,7 +1466,7 @@ void intTimer(void)
         if ((int)encoder.getCnt() < LOWSPEED_ENC)
         {
             motorSpeed += (LOWSPEED_ENC - (int)encoder.getCnt()) * LOWSPEED_GAIN;
-            if (motorSpeed > MAX_MOTOR_POWER)
+            if (motorSpeed > LOWSPEED_MAX_POWER)
             {
                 motorSpeed = MAX_MOTOR_POWER;
             }
@@ -1849,6 +1857,24 @@ void motor(int accele_l, int accele_r)
 // クロスライン後(pattern 22, 23)の出力。止まっているときは引き上げ、動いているときは速度をそろえる。
 // 右クランクの出口が「曲げすぎ」と「ちょうどいい」でばらつく(ログ data0017〜0042)のは、
 // 入口の速度が 8〜29 と大きくばらつくことが変えられる要因のため、速いときは超えたぶん減速する
+// 縦方向の山: 行 8,16,24,32,40,48 のうち、片側(左なら true)の窓で閾値を超えた画素数の最大。
+// 横線(ハーフライン)は1〜2行だけ全幅(25〜27)になるが、坂下などの斜めの線や白い塊は、複数の行に広がって
+// 山が 20〜22 止まりになる(ログ data0021/0022/0025)
+int lineBarPeak(bool leftSide)
+{
+    int peak = 0;
+
+    for (int i = 0; i < LINE_DBG_ROWS; i++)
+    {
+        int v = leftSide ? lineDbgRowLeft[i] : lineDbgRowRight[i];
+        if (v > peak)
+        {
+            peak = v;
+        }
+    }
+    return peak;
+}
+
 int crankDrivePower(int basePower)
 {
     if (crankStallMs >= CRANK_STALL_MS)
