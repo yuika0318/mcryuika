@@ -2200,7 +2200,10 @@ void createLineFlag(int rowNum)
    else brightnessThreshold = maxBrightness * 0.938;
     // 画像が暗いと(最大輝度が低いと)相対閾値も下がり、床の模様を拾ってハーフラインを誤検知する。
     // 通常の最大輝度は 255(閾値 239)で、本物のハーフラインはすべて 255 だった。下限を設ける
-    if (pattern > 4 && brightnessThreshold < LINE_BRIGHTNESS_MIN)
+    // pattern 11 だけに適用する。クランクの検出(23)は、クロスラインのあとで誤検出の心配が小さく、
+    // 暗い場所のクランクの印(最大輝度 140〜195)が下限 200 で全部 0 になり検出できなかった
+    // (ログ data0015: 下限なしなら 23 の最初のフレームで右 27)
+    if (pattern == 11 && brightnessThreshold < LINE_BRIGHTNESS_MIN)
     {
         brightnessThreshold = LINE_BRIGHTNESS_MIN;
     }
