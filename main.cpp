@@ -72,7 +72,7 @@
 // 低速のときの出力の引き上げ(pattern 11)。エンコーダ値が LOWSPEED_ENC を下回ったぶん × LOWSPEED_GAIN
 #define LOWSPEED_ENC 10
 #define LOWSPEED_GAIN 3
-#define LOWSPEED_MAX_POWER 94 // 動き出しが急で蛇行する(満充電、ログ data0044)ため、上限を 100 から 94 に
+#define LOWSPEED_MAX_POWER 84 // 動き出しが急で蛇行する(満充電、ログ data0044)ため、上限を 100 から 94、さらに基本出力 74 の +10 に
 #define CRANK_STALL_POWER 85
 
 // クランク手前(pattern 22, 23)の速度をそろえる。エンコーダ値が CRANK_HOLD_TARGET を超えたぶん ×
@@ -106,7 +106,7 @@
 // CURVE_SLOW_RATE_PERCENT % だけ出力を下げる(最小 CURVE_SLOW_MIN_POWER)。偏差 60 で約 9% 下がる
 #define CURVE_SLOW_DEV 25          // 30 から。偏差が大きくなる前から減速する
 #define CURVE_SLOW_RATE_PERCENT 40 // 30 から
-#define CURVE_SLOW_MIN_POWER 66    // 70 から
+#define CURVE_SLOW_MIN_POWER 60    // 66 から。基本出力を 74 に下げたため、カーブで減速できるように
 // 速度が CURVE_SLOW_ENC を超えているときは、超えたぶん × CURVE_SLOW_ENC_GAIN % をさらに下げる
 // (ログ data0019: 速度が上がるほどカーブの偏差の振れが大きい。山-谷の平均 15 -> 27 -> 36 -> 53)
 #define CURVE_SLOW_ENC 26
@@ -1411,7 +1411,7 @@ void intTimer(void)
         }
         
         motorTarget = 65; // エンコーダー目標値
-        motorAcsel = 84;  // アクセル値(88 から下げた。満充電で暴走気味のため。実車所見)
+        motorAcsel = 74;  // アクセル値(84 から、さらに 10 下げた。満充電で暴走気味のため。実車所見)
         motorBreake = 52; // ブレーキ値
         motorNul = 65;    // ニュートラル値
 
