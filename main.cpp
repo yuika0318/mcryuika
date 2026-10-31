@@ -77,10 +77,10 @@
 // それを超えたぶんは 1 あたり STEER_GAIN_SLOPE を足す(最大 STEER_GAIN_EXTRA_MAX)。
 // 根拠: ゲインを固定すると、直線ではふらつかない値(約0.29)だと、カーブで偏差が 40〜60 のまま
 // 舵が 10〜19 しか切れず、壁にこすって止まる(ログ data0009)ため
-#define STEER_GAIN_BASE 0.29f
+#define STEER_GAIN_BASE 0.27f       // 0.29 から。実車所見でゲインを下げて試す
 #define STEER_GAIN_KNEE 20
-#define STEER_GAIN_SLOPE 0.006f     // 0.004 から。カーブが曲がらないとの実車所見(ログなし)
-#define STEER_GAIN_EXTRA_MAX 0.16f  // 0.12 から
+#define STEER_GAIN_SLOPE 0.004f     // 0.006 から戻した
+#define STEER_GAIN_EXTRA_MAX 0.12f  // 0.16 から戻した
 
 // クランク手前(pattern 22, 23)の速度をそろえる。エンコーダ値が CRANK_HOLD_TARGET を超えたぶん ×
 // CRANK_HOLD_GAIN だけ出力を下げる(最小 CRANK_HOLD_MIN)。クランク開始直前の速度が 24 以上だと
