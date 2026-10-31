@@ -102,6 +102,10 @@
 // はっきりした横線と見なす縦方向の山(片側の窓の最大画素数)
 #define LINE_BAR_CLEAR_PEAK 25
 
+// 左右の全幅の横線が、この時間(ms)以内に両方出たら、クロスラインと見なす
+// (ログ: クロス -> クランクの正しい遷移では当てはまり、本物のレーンチェンジ11件では当てはまらない)
+#define CROSS_EVIDENCE_MS 170
+
 // カーブの減速(pattern 11)。|allDeviation[23]| が CURVE_SLOW_DEV を超えると、超えたぶん ×
 // CURVE_SLOW_RATE_PERCENT % だけ出力を下げる(最小 CURVE_SLOW_MIN_POWER)。偏差 60 で約 9% 下がる
 #define CURVE_SLOW_DEV 25          // 30 から。偏差が大きくなる前から減速する
@@ -206,6 +210,7 @@ int laneHoldPower(int basePower);
 int laneTurnPower(int basePower);
 int crankDrivePower(int basePower);
 int lineBarPeak(bool leftSide);
+bool lineCrossSeen(void);
 unsigned char dipsw_get(void);
 unsigned char shikiichi_henkan(int gyou, int s, int sa);
 char getImage(int ix, int iy);
@@ -366,6 +371,8 @@ volatile unsigned char lineDbgRowRight[LINE_DBG_ROWS];
 volatile int lineBlankMs;
 volatile int lineDevBigMs; // 直前に偏差が大きく外れていた時間の目安(0 なら外れていない)
 volatile int crankStallMs; // pattern 22, 23 で、車がほぼ止まっている時間(ms)
+volatile int leftBarMs;    // 左側で全幅の横線が出てからの時間の目安(ms)
+volatile int rightBarMs;   // 同、右側
 volatile int crankScoreLeft;  // pattern 23 の間に見えた左側の線の最大画素数(クランクの向きの判定用)
 volatile int crankScoreRight; // 同、右側
 volatile unsigned char lineDbgImage[LINE_DBG_IMAGE_N];
@@ -1204,6 +1211,25 @@ void intTimer(void)
         lineDevBigMs--;
     }
 
+    // 左右それぞれで、全幅の横線(縦方向の山が LINE_BAR_CLEAR_PEAK 以上)が出てからの時間の目安(1ms ごと)。
+    // 両方が CROSS_EVIDENCE_MS 以内に出たら、クロスラインと見なす(lineCrossSeen)
+    if (lineBarPeak(true) >= LINE_BAR_CLEAR_PEAK)
+    {
+        leftBarMs = CROSS_EVIDENCE_MS;
+    }
+    else if (leftBarMs > 0)
+    {
+        leftBarMs--;
+    }
+    if (lineBarPeak(false) >= LINE_BAR_CLEAR_PEAK)
+    {
+        rightBarMs = CROSS_EVIDENCE_MS;
+    }
+    else if (rightBarMs > 0)
+    {
+        rightBarMs--;
+    }
+
     // pattern 22, 23 で車がほぼ止まっている時間(1ms ごと)
     if ((pattern == 22 || pattern == 23) && (int)encoder.getCnt() <= 1)
     {
@@ -1389,7 +1415,7 @@ void intTimer(void)
                 // 旋回後、新しい車線に十分寄れておらず、元の車線のラインが画面の左に残って、
                 // それに捕まって左へ切り戻される(ログ data0002/0008: 旋回後に d23 が +44〜+76、舵は -15〜-20)。
                 // 実車所見も「ハンドルの切りが足りない」のため、-19 から -22 に増やした
-                laneHandleVal = -23; // -20 から。もう少し曲げたい(実車所見)
+                laneHandleVal = -21; // -23 から。惜しいので 21 にしてみる(実車所見)
                 laneMotorPowerLeft = 85; // 78 では旋回中に車が止まりかけた(エンコーダ 10,4,0,0,0。ログ data0005)ため 85 に戻した
                 laneMotorPowerRight = -20;
                 // pattern 55 は laneMotorPowerRight ではなく laneCounterMotorPowerRight を使う(従来は未代入で 0)。
@@ -1591,7 +1617,9 @@ void intTimer(void)
     case 41:
         // 右クランククリア処理　安定するまで少し待つ
         led_m(100, 0, 1, 1);
-        if (cnt1>= 410) // 380 から延長(出口で偏差が負のまま約300ms残るため)
+        // 410 から短縮。右クランクの出口は「曲げすぎ」が多い(実車所見。ログの出口でも、曲げすぎ6件に対し
+        // 曲げ足りず2件)。速度をそろえた(crankDrivePower)うえで、旋回を約5%短くする
+        if (cnt1>= 390)
         {
            // while(1) motor(0, 0);
             encoder.clear();
@@ -1620,17 +1648,21 @@ void intTimer(void)
             pattern = 53;
             cnt1 = 0;
         }
-        if (laneHandleVal < 0 && (lineflag_left || lineflag_cross))
+        // クロスラインの判定は、検出の行で左右が同時に立つ場合(lineflag_cross)に加えて、直前に左右とも
+        // 全幅の横線が別々のフレームで出た場合(lineCrossSeen)も含める。速度とカメラの傾きで、左右の端が
+        // 検出の行を別々のフレームで通り、左クランクのクロスラインを片側ハーフライン(レーンチェンジ)と
+        // 誤認した(ログ data0047@13650、data0017@12062)ため
+        if (laneHandleVal < 0 && (lineflag_left || lineCrossSeen()))
         {
             pattern = 22;
             break;
         }
-        if (laneHandleVal > 0 && (lineflag_right || lineflag_cross))
+        if (laneHandleVal > 0 && (lineflag_right || lineCrossSeen()))
         {
             pattern = 22;
             break;
         }
-        if (lineflag_cross == 1)
+        if (lineCrossSeen())
         {
             pattern = 22;
             break;
@@ -1873,6 +1905,13 @@ int lineBarPeak(bool leftSide)
         }
     }
     return peak;
+}
+
+// クロスラインを見たか: 検出の行で左右が同時に立った(lineflag_cross)、または、直前に左右とも
+// 全幅の横線が出た(別々のフレームでもよい)
+bool lineCrossSeen(void)
+{
+    return lineflag_cross || (leftBarMs > 0 && rightBarMs > 0);
 }
 
 int crankDrivePower(int basePower)
