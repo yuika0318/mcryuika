@@ -97,7 +97,7 @@
 //   エンコーダ 26 以上が 60%、32 以上が 36%。それまでは 26% と 5.8%)、速度 26〜31 で |d23|>40 が
 //   32%(以前 12.7%)とカーブがふらついたため、33 / 2 / 70 から 28 / 3 / 64 にした
 // 満充電で暴走気味のため、さらに 28 / 3 / 64 から 25 / 4 / 60 にした
-#define DOWNHILL_ENC 25
+#define DOWNHILL_ENC 21 // 25 から。クランク手前の速度を落とす(実車所見)
 #define DOWNHILL_GAIN 4
 #define DOWNHILL_MIN_POWER 60
 
@@ -109,6 +109,9 @@
 #define CROSS_EVIDENCE_MS 170
 // クロスラインの見逃しの判定に使う、全幅の横線の山(片側の窓の画素数の最大。窓は 27 画素)
 #define CROSS_FULL_PEAK 27
+#define SHARP_PEAK 23 // 孤立した横線の山の下限(基準の 26 より少し低い)
+#define SHARP_DIFF 8  // 両隣の行との差の下限
+#define SHARP_MAX_DEV 15 // 孤立した山を使う |d23| の上限(本物の検出時は 1〜5)
 #define BAR_ROWS_MAX 2 // 全幅の行がこれより多いフレームは、横線の証拠にしない(画面全体が白いちらつき)
 
 // カーブの減速(pattern 11)。|allDeviation[23]| が CURVE_SLOW_DEV を超えると、超えたぶん ×
@@ -217,6 +220,8 @@ int crankDrivePower(int basePower);
 int lineBarPeak(bool leftSide);
 bool lineSingleOK(bool leftSide);
 int lineBarRows(bool leftSide);
+bool lineBarSharp(bool leftSide);
+bool lineHalf(bool leftSide);
 bool lineCrossSeen(void);
 int lineBarPeakRow(bool leftSide);
 unsigned char dipsw_get(void);
@@ -1492,7 +1497,7 @@ void intTimer(void)
             // 左右同時(クロスライン)は、中心線が無いのが正常なので、この条件の対象外
             // はっきりした横線(縦方向の山が LINE_BAR_CLEAR_PEAK 以上)は、2つのガードを素通りさせる
             // (ログ data0044/0045: ガードが本物の左・右ハーフラインを止めていた)
-            if (lineflag_right && (lineflag_left || lineSingleOK(false)))
+            if (lineHalf(false) && (lineflag_left || lineSingleOK(false)))
             {
                 encoder.clear();
                 pattern = 51;
@@ -1514,7 +1519,7 @@ void intTimer(void)
                 // もう少し曲げたいため、右輪を少し逆転させる(-10)
                 laneCounterMotorPowerRight = -25; // -10 から。旋回後もラインが右(x=90〜120)に残る(d23 が -20〜-40)ため、内側モータをさらに逆転(実車所見、ログ data0033/0034)
             }
-            if (lineflag_left && (lineflag_right || lineSingleOK(true)))
+            if (lineHalf(true) && (lineflag_right || lineSingleOK(true)))
             {
                 encoder.clear();
                 pattern = 51;
@@ -1531,7 +1536,7 @@ void intTimer(void)
         }
         
         motorTarget = 65; // エンコーダー目標値
-        motorAcsel = 74;  // アクセル値(84 から、さらに 10 下げた。満充電で暴走気味のため。実車所見)
+        motorAcsel = 68;  // アクセル値(74 から。クランク手前の速度が高すぎる(エンコーダ 26〜32)ため、通常トレースで落とす。実車所見)
         motorBreake = 52; // ブレーキ値
         motorNul = 65;    // ニュートラル値
 
@@ -1586,9 +1591,12 @@ void intTimer(void)
         if ((int)encoder.getCnt() < LOWSPEED_ENC)
         {
             motorSpeed += (LOWSPEED_ENC - (int)encoder.getCnt()) * LOWSPEED_GAIN;
+            // 上限を超えたら 100 ではなく上限に抑える。出力 100 だと、ほぼ必ずエンコーダが 0 になって
+            // 止まる(出力 100 が 3 フレーム続いた間の平均エンコーダ 0.3〜1.2、85〜99 では 19。
+            // ログ data0041/0045/0050/0055/0058)。上限の定義と、従来のコードが食い違っていた
             if (motorSpeed > LOWSPEED_MAX_POWER)
             {
-                motorSpeed = MAX_MOTOR_POWER;
+                motorSpeed = LOWSPEED_MAX_POWER;
             }
         }
         motor(motorSpeed, motorSpeed);
@@ -2016,6 +2024,55 @@ bool lineSingleOK(bool leftSide)
     return (guardsOk || bar) && dimOk;
 }
 
+// 片側の窓で、1 行だけ突き出た横線(孤立した山)があるか。検出の行(24〜27)の合算が基準の 26 に届かなくても、
+// 縦方向の 6 行のどれかが SHARP_PEAK 以上で、両隣の行より SHARP_DIFF 以上多ければ横線と見なす
+// (ログ data0058@行 365〜368: 左のハーフラインが 25, 24, 24 止まりで見逃された。隣の行は 10〜14)。
+// カーブの線は隣の行と 1〜6 しか違わない。ちらつき(全幅の行が多い)と暗いフレームは除く
+bool lineBarSharp(bool leftSide)
+{
+    if (lineDbgMax < LINE_DIM_MAX || lineBarRows(leftSide) > BAR_ROWS_MAX)
+    {
+        return false;
+    }
+    for (int i = 0; i < LINE_DBG_ROWS; i++)
+    {
+        int v = leftSide ? lineDbgRowLeft[i] : lineDbgRowRight[i];
+        if (v < SHARP_PEAK)
+        {
+            continue;
+        }
+        bool sharp = true;
+        if (i > 0)
+        {
+            int u = leftSide ? lineDbgRowLeft[i - 1] : lineDbgRowRight[i - 1];
+            sharp = sharp && (v - u >= SHARP_DIFF);
+        }
+        if (i < LINE_DBG_ROWS - 1)
+        {
+            int u = leftSide ? lineDbgRowLeft[i + 1] : lineDbgRowRight[i + 1];
+            sharp = sharp && (v - u >= SHARP_DIFF);
+        }
+        if (sharp)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// 片側のハーフラインが見えているか。検出の行の判定(lineflag)に加えて、孤立した横線の山(lineBarSharp)も含める。
+// 反対側にも山がある(クロスライン)ときは、孤立した山は使わない
+bool lineHalf(bool leftSide)
+{
+    if (leftSide ? lineflag_left : lineflag_right)
+    {
+        return true;
+    }
+    // 偏差が大きいとき(カーブ)は、線が横に寝て孤立した山のように見えるため使わない
+    // (ログ data0041〜0058 の |d23| が 20 以上のフレームの多くが該当した)
+    return abs(allDeviation[23]) <= SHARP_MAX_DEV && lineBarSharp(leftSide) && !lineBarSharp(!leftSide) && lineBarPeak(!leftSide) < 20;
+}
+
 // 全幅(CROSS_FULL_PEAK)になっている行の数。本物の横線は 1〜2 行だが、画面全体が白く飛んだフレーム
 // (ログ data0055@行 988, 991: 6 行中 4 行が左右とも 27)は 3 行以上になる
 int lineBarRows(bool leftSide)
@@ -2065,16 +2122,9 @@ int crankDrivePower(int basePower)
         return CRANK_STALL_POWER;
     }
 
-    int power = basePower - ((int)encoder.getCnt() - CRANK_HOLD_TARGET) * CRANK_HOLD_GAIN;
-    if (power > basePower)
-    {
-        power = basePower;
-    }
-    if (power < CRANK_HOLD_MIN)
-    {
-        power = CRANK_HOLD_MIN;
-    }
-    return power;
+    // クロスラインの手前で減速しない(実車所見)。速度は通常トレース側で落とす。
+    // 従来は速いと basePower から減らしていて、エンコーダ 26 で出力 16 → 0 まで落ちた(ログ data0058)
+    return basePower;
 }
 
 int laneTurnPower(int basePower)
