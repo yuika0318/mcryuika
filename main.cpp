@@ -74,6 +74,12 @@
 #define LOWSPEED_GAIN 3
 #define CRANK_STALL_POWER 85
 
+// クランク手前(pattern 22, 23)の速度をそろえる。エンコーダ値が CRANK_HOLD_TARGET を超えたぶん ×
+// CRANK_HOLD_GAIN だけ出力を下げる(最小 CRANK_HOLD_MIN)
+#define CRANK_HOLD_TARGET 15
+#define CRANK_HOLD_GAIN 4
+#define CRANK_HOLD_MIN -20
+
 // レーンチェンジ中の速度維持(pattern 52, 53)。上りなどで速度が落ちて止まると、旋回しても
 // 曲がれない(ログ data0006: 52 でエンコーダ 23 -> 0、旋回(55)の間も 0 のまま)。
 // エンコーダ値が LANE_HOLD_TARGET を下回った分だけ出力を足す。速いときは基本出力のまま
@@ -193,6 +199,7 @@ void motor(int accele_l, int accele_r);
 void handle(int angle);
 int laneHoldPower(int basePower);
 int laneTurnPower(int basePower);
+int crankDrivePower(int basePower);
 unsigned char dipsw_get(void);
 unsigned char shikiichi_henkan(int gyou, int s, int sa);
 char getImage(int ix, int iy);
@@ -1369,7 +1376,7 @@ void intTimer(void)
                 // 100 から短縮。旋回後の約 100〜200ms は画面に線が写らず、さらに新しい車線のラインが画面の
                 // 右端(x=154)から寄ってくる間も舵 0 で直進し、右へ進みすぎてラインを飛び越えて落ちた
                 // (ログ data0014)。実車所見のとおり、曲げる時間を短くする
-                laneDistance = 95; // 110 から短縮(舵 -28 では曲げすぎ。実車所見)
+                laneDistance = 125; // 95 から延長(まだ曲がらないため、曲げ時間を長くする。実車所見)
 
                 // 旋回後、新しい車線に十分寄れておらず、元の車線のラインが画面の左に残って、
                 // それに捕まって左へ切り戻される(ログ data0002/0008: 旋回後に d23 が +44〜+76、舵は -15〜-20)。
@@ -1484,7 +1491,7 @@ void intTimer(void)
         // クロスラインを読み飛ばす
         // motor(0, 0);
         // break;
-        motor(crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 60, crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 60);
+        motor(crankDrivePower(60), crankDrivePower(60));
         myHandleVal = allDeviation[20] * 0.2;
         handle(myHandleVal);
         if (cnt1>= 130 && !lineflag_left && !lineflag_right)
@@ -1555,7 +1562,7 @@ void intTimer(void)
             crankScoreRight = lineDbgRight;
         }
         // 止まっているときだけ出力を上げる(ログ data0025: 23 に入った後、モータ 45% で動けず 2.8 秒止まった)
-        motor(crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 45, crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 45);
+        motor(crankDrivePower(45), crankDrivePower(45));
         myHandleVal = allDeviation[20] * 0.2;
         handle(myHandleVal);
         break;
@@ -1839,6 +1846,28 @@ void motor(int accele_l, int accele_r)
 // laneHoldPower Function
 // レーンチェンジ中(pattern 52, 53)の出力。速度が落ちたぶんだけ basePower に足す
 //------------------------------------------------------------------//
+// クロスライン後(pattern 22, 23)の出力。止まっているときは引き上げ、動いているときは速度をそろえる。
+// 右クランクの出口が「曲げすぎ」と「ちょうどいい」でばらつく(ログ data0017〜0042)のは、
+// 入口の速度が 8〜29 と大きくばらつくことが変えられる要因のため、速いときは超えたぶん減速する
+int crankDrivePower(int basePower)
+{
+    if (crankStallMs >= CRANK_STALL_MS)
+    {
+        return CRANK_STALL_POWER;
+    }
+
+    int power = basePower - ((int)encoder.getCnt() - CRANK_HOLD_TARGET) * CRANK_HOLD_GAIN;
+    if (power > basePower)
+    {
+        power = basePower;
+    }
+    if (power < CRANK_HOLD_MIN)
+    {
+        power = CRANK_HOLD_MIN;
+    }
+    return power;
+}
+
 int laneTurnPower(int basePower)
 {
     int power = basePower + (LANE_HOLD_TARGET - (int)encoder.getCnt()) * LANE_HOLD_GAIN;
