@@ -65,6 +65,11 @@
 #define LINE_DEV_BIG 45
 #define LINE_DEV_BIG_HOLD_MS 800
 
+// クロスライン後(pattern 22, 23)に、車がほぼ止まっていたら出力を上げて、動かす。
+// エンコーダ値が 1 以下の状態が CRANK_STALL_MS 続いたら、出力を CRANK_STALL_POWER にする
+#define CRANK_STALL_MS 200
+#define CRANK_STALL_POWER 85
+
 // レーンチェンジ中の速度維持(pattern 52, 53)。上りなどで速度が落ちて止まると、旋回しても
 // 曲がれない(ログ data0006: 52 でエンコーダ 23 -> 0、旋回(55)の間も 0 のまま)。
 // エンコーダ値が LANE_HOLD_TARGET を下回った分だけ出力を足す。速いときは基本出力のまま
@@ -340,6 +345,7 @@ volatile unsigned char lineDbgRowRight[LINE_DBG_ROWS];
 // ライン(中心線を含む白)を見失っていた時間の目安。見失い中の片側ハーフライン検出を無視するのに使う
 volatile int lineBlankMs;
 volatile int lineDevBigMs; // 直前に偏差が大きく外れていた時間の目安(0 なら外れていない)
+volatile int crankStallMs; // pattern 22, 23 で、車がほぼ止まっている時間(ms)
 volatile int crankScoreLeft;  // pattern 23 の間に見えた左側の線の最大画素数(クランクの向きの判定用)
 volatile int crankScoreRight; // 同、右側
 volatile unsigned char lineDbgImage[LINE_DBG_IMAGE_N];
@@ -1178,6 +1184,19 @@ void intTimer(void)
         lineDevBigMs--;
     }
 
+    // pattern 22, 23 で車がほぼ止まっている時間(1ms ごと)
+    if ((pattern == 22 || pattern == 23) && (int)encoder.getCnt() <= 1)
+    {
+        if (crankStallMs < 2000)
+        {
+            crankStallMs++;
+        }
+    }
+    else
+    {
+        crankStallMs = 0;
+    }
+
     if (debug_mode != 0 || initFlag != 0)
     {
         return; // デバッグモードなら、ここで割り込み終了
@@ -1446,7 +1465,7 @@ void intTimer(void)
         // クロスラインを読み飛ばす
         // motor(0, 0);
         // break;
-        motor(60, 60);
+        motor(crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 60, crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 60);
         myHandleVal = allDeviation[20] * 0.2;
         handle(myHandleVal);
         if (cnt1>= 130 && !lineflag_left && !lineflag_right)
@@ -1516,7 +1535,8 @@ void intTimer(void)
         {
             crankScoreRight = lineDbgRight;
         }
-        motor(45, 45);
+        // 止まっているときだけ出力を上げる(ログ data0025: 23 に入った後、モータ 45% で動けず 2.8 秒止まった)
+        motor(crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 45, crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 45);
         myHandleVal = allDeviation[20] * 0.2;
         handle(myHandleVal);
         break;
