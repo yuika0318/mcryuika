@@ -1303,6 +1303,9 @@ void intTimer(void)
                 laneHandleVal = -22;
                 laneMotorPowerLeft = 85; // 78 では旋回中に車が止まりかけた(エンコーダ 10,4,0,0,0。ログ data0005)ため 85 に戻した
                 laneMotorPowerRight = -20;
+                // pattern 55 は laneMotorPowerRight ではなく laneCounterMotorPowerRight を使う(従来は未代入で 0)。
+                // もう少し曲げたいため、右輪を少し逆転させる(-10)
+                laneCounterMotorPowerRight = -10;
             }
             if (lineflag_left && (lineflag_right || lineBlankMs < LINE_BLANK_MAX_MS))
             {
@@ -1314,6 +1317,7 @@ void intTimer(void)
                 laneHandleVal = 23;
                 laneMotorPowerLeft = -23;
                 laneMotorPowerRight = 85;
+                laneCounterMotorPowerRight = 0; // 左レーンチェンジは従来どおり(右レーンで -10 にするため明示する)
             }
         }
         
@@ -1338,7 +1342,7 @@ void intTimer(void)
         // ゲイン: 0.28 だとカーブで大きくずれ(|d23|>40 が17%)、0.35 だと蛇行が増えた(舵の符号反転が
         // 0.3回/秒 から 0.5〜1.4回/秒、ログ data0001〜0006)。中間の 0.31 にしたが、実車でまだ
         // 高いとの所見のため 0.295 にした
-        myHandleVal = allDeviation[23] * 0.295;
+        myHandleVal = allDeviation[23] * 0.292; // 0.295 でも直線でふらつくため
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= COURSE_END_COUNT)
