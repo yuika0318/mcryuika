@@ -56,6 +56,10 @@
 // ハーフライン・クロスライン検出を受け付ける偏差 |allDeviation[23]| の上限(pattern 11)
 #define HALFLINE_MAX_DEV 50
 
+// 片側ハーフラインを受け付けない lineBlankMs の下限(ms)と上限(ms)。本物は 0 だった
+#define LINE_BLANK_MAX_MS 100
+#define LINE_BLANK_CAP_MS 600
+
 // レーンチェンジ中の速度維持(pattern 52, 53)。上りなどで速度が落ちて止まると、旋回しても
 // 曲がれない(ログ data0006: 52 でエンコーダ 23 -> 0、旋回(55)の間も 0 のまま)。
 // エンコーダ値が LANE_HOLD_TARGET を下回った分だけ出力を足す。速いときは基本出力のまま
@@ -305,6 +309,13 @@ volatile int lineDbgLeft;     // 左側で閾値を超えた画素数
 volatile int lineDbgRight;    // 右側で閾値を超えた画素数
 volatile int lineDbgCenter;   // 中心線で閾値を超えた画素数
 volatile int lineDbgCrossThr; // 左右の判定基準(この半分を超えると検出)
+// 縦方向の広がり(横線と、カーブの白い線を区別するための調査用)。各行で、左右の窓の中で
+// 閾値を超えた画素数を数える。横線なら1〜2行に集中し、斜めの線なら多くの行に出るはず
+#define LINE_DBG_ROWS 6
+volatile unsigned char lineDbgRowLeft[LINE_DBG_ROWS];
+volatile unsigned char lineDbgRowRight[LINE_DBG_ROWS];
+// ライン(中心線を含む白)を見失っていた時間の目安。見失い中の片側ハーフライン検出を無視するのに使う
+volatile int lineBlankMs;
 volatile int crankScoreLeft;  // pattern 23 の間に見えた左側の線の最大画素数(クランクの向きの判定用)
 volatile int crankScoreRight; // 同、右側
 volatile unsigned char lineDbgImage[LINE_DBG_IMAGE_N];
@@ -337,6 +348,8 @@ typedef struct
     signed int lineRight;
     signed int lineCenter;
     signed int lineCrossThr;
+    unsigned char rowLeft[LINE_DBG_ROWS];  // 縦方向の広がり(左)
+    unsigned char rowRight[LINE_DBG_ROWS]; // 同(右)
     unsigned char lineImage[LINE_DBG_IMAGE_N];
     unsigned char lineCenterData[LINE_DBG_CENTER_N];
 
@@ -659,6 +672,16 @@ int main(void)
                 for (int t = 0; t < 160; t++)
                 {
                     fprintf(fp, "%d,", log_data[i].imageData0[t]);
+                }
+
+                // 縦方向の広がり(行 8,16,24,32,40,48 の左→右の順)。列位置を変えないよう末尾に追加
+                for (int t = 0; t < LINE_DBG_ROWS; t++)
+                {
+                    fprintf(fp, "%d,", log_data[i].rowLeft[t]);
+                }
+                for (int t = 0; t < LINE_DBG_ROWS; t++)
+                {
+                    fprintf(fp, "%d,", log_data[i].rowRight[t]);
                 }
 
                 fprintf(fp, "\n");
@@ -1066,6 +1089,11 @@ void intTimer(void)
             log_data[log_no].lineRight = lineDbgRight;
             log_data[log_no].lineCenter = lineDbgCenter;
             log_data[log_no].lineCrossThr = lineDbgCrossThr;
+            for (int i = 0; i < LINE_DBG_ROWS; i++)
+            {
+                log_data[log_no].rowLeft[i] = lineDbgRowLeft[i];
+                log_data[log_no].rowRight[i] = lineDbgRowRight[i];
+            }
             for (int i = 0; i < LINE_DBG_IMAGE_N; i++)
             {
                 log_data[log_no].lineImage[i] = lineDbgImage[i];
@@ -1089,6 +1117,21 @@ void intTimer(void)
 
     // LED(rgb) on the GR-peach board
     led_m_process(); // LEDの点滅処理を行う
+
+    // ラインを見失っていた時間の目安(1ms ごと)。左右と中心の窓に白がほとんど無い間は増え、
+    // 白が見えている間は減る。見失いからラインを取り戻す途中の、広がった白い線を
+    // ハーフラインと誤検出しないために使う(ログ data0007: 50 行中 23 行が白なしだった)
+    if (lineDbgLeft <= 1 && lineDbgRight <= 1 && lineDbgCenter <= 1)
+    {
+        if (lineBlankMs < LINE_BLANK_CAP_MS)
+        {
+            lineBlankMs++;
+        }
+    }
+    else if (lineBlankMs > 0)
+    {
+        lineBlankMs--;
+    }
 
     if (debug_mode != 0 || initFlag != 0)
     {
@@ -1244,20 +1287,24 @@ void intTimer(void)
                 pattern = 21;
             }
         
-            if (lineflag_right)
+            // 片側だけのハーフライン(レーンチェンジ)は、ラインを見失っていた直後は受け付けない。
+            // 本物のレーンチェンジのハーフラインは、直前 500ms は中心線が見えていた(6件すべて)。
+            // 左右同時(クロスライン)は、中心線が無いのが正常なので、この条件の対象外
+            if (lineflag_right && (lineflag_left || lineBlankMs < LINE_BLANK_MAX_MS))
             {
                 encoder.clear();
                 pattern = 51;
                 laneStraightMotorPower = 80;
                 laneDistance = 100; // 140 から短縮(旋回後に右へ行き過ぎて内側に落ちるため。実車所見のとおり継続時間を試す)
 
-                // 旋回後に新しい車線のラインへ戻るとき、右へ行き過ぎて内側に落ちた
-                // (ログ data0002: 偏差 d23 が -25 から +71 へ振れる)ため、舵とモータを少し下げた
-                laneHandleVal = -19; // -20 から
+                // 旋回後、新しい車線に十分寄れておらず、元の車線のラインが画面の左に残って、
+                // それに捕まって左へ切り戻される(ログ data0002/0008: 旋回後に d23 が +44〜+76、舵は -15〜-20)。
+                // 実車所見も「ハンドルの切りが足りない」のため、-19 から -22 に増やした
+                laneHandleVal = -22;
                 laneMotorPowerLeft = 85; // 78 では旋回中に車が止まりかけた(エンコーダ 10,4,0,0,0。ログ data0005)ため 85 に戻した
                 laneMotorPowerRight = -20;
             }
-            if (lineflag_left)
+            if (lineflag_left && (lineflag_right || lineBlankMs < LINE_BLANK_MAX_MS))
             {
                 encoder.clear();
                 pattern = 51;
@@ -2205,6 +2252,29 @@ void createLineFlag(int rowNum)
     lineDbgRight = rightCount;
     lineDbgCenter = centerCount;
     lineDbgCrossThr = crossCountThreshold;
+    // 縦方向の広がり: 行 8, 16, 24, 32, 40, 48 の、左右の窓(中心 ±crosslineWidth/2)の閾値超えの画素数
+    for (int k = 0; k < LINE_DBG_ROWS; k++)
+    {
+        int rowY = 8 + k * 8;
+        int cntL = 0;
+        int cntR = 0;
+        for (int x = IMAGE_CENTER - crosslineWidth / 2; x < IMAGE_CENTER; x++)
+        {
+            if (getImage(x, rowY) > brightnessThreshold)
+            {
+                cntL++;
+            }
+        }
+        for (int x = IMAGE_CENTER; x < IMAGE_CENTER + crosslineWidth / 2; x++)
+        {
+            if (getImage(x, rowY) > brightnessThreshold)
+            {
+                cntR++;
+            }
+        }
+        lineDbgRowLeft[k] = cntL;
+        lineDbgRowRight[k] = cntR;
+    }
     for (int i = 0; i < LINE_DBG_IMAGE_N; i++)
     {
         lineDbgImage[i] = imageData[IMAGE_CENTER - crosslineWidth / 2 + i];
