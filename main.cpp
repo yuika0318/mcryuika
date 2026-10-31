@@ -51,7 +51,9 @@
 // 根拠: ログ data0011 で、最大輝度が 200 未満なのにフラグが立った47行のうち44行は、左クランク後の
 // 暗い区間(35.6〜39秒、最大輝度 39〜171)で、そこでハーフラインを誤検知して 53 がタイムアウトした。
 // 本物のハーフラインはすべて最大輝度 255(閾値 239)だった
-#define LINE_BRIGHTNESS_MIN 200
+#define LINE_BRIGHTNESS_MIN 100 // 200 から。暗い場所の本物のハーフラインが全部 0 になったため(ログ data0053/0054)
+// 画像が暗めと見なす最大輝度。これ未満では、片側ハーフラインは、はっきりした横線のときだけ受け付ける
+#define LINE_DIM_MAX 213
 
 // ハーフライン・クロスライン検出を受け付ける偏差 |allDeviation[23]| の上限(pattern 11)
 #define HALFLINE_MAX_DEV 50
@@ -212,6 +214,7 @@ int laneHoldPower(int basePower);
 int laneTurnPower(int basePower);
 int crankDrivePower(int basePower);
 int lineBarPeak(bool leftSide);
+bool lineSingleOK(bool leftSide);
 bool lineCrossSeen(void);
 int lineBarPeakRow(bool leftSide);
 unsigned char dipsw_get(void);
@@ -1411,7 +1414,7 @@ void intTimer(void)
             // 左右同時(クロスライン)は、中心線が無いのが正常なので、この条件の対象外
             // はっきりした横線(縦方向の山が LINE_BAR_CLEAR_PEAK 以上)は、2つのガードを素通りさせる
             // (ログ data0044/0045: ガードが本物の左・右ハーフラインを止めていた)
-            if (lineflag_right && (lineflag_left || (lineBlankMs < LINE_BLANK_MAX_MS && lineDevBigMs == 0) || lineBarPeak(false) >= LINE_BAR_CLEAR_PEAK))
+            if (lineflag_right && (lineflag_left || lineSingleOK(false)))
             {
                 encoder.clear();
                 pattern = 51;
@@ -1431,7 +1434,7 @@ void intTimer(void)
                 // もう少し曲げたいため、右輪を少し逆転させる(-10)
                 laneCounterMotorPowerRight = -25; // -10 から。旋回後もラインが右(x=90〜120)に残る(d23 が -20〜-40)ため、内側モータをさらに逆転(実車所見、ログ data0033/0034)
             }
-            if (lineflag_left && (lineflag_right || (lineBlankMs < LINE_BLANK_MAX_MS && lineDevBigMs == 0) || lineBarPeak(true) >= LINE_BAR_CLEAR_PEAK))
+            if (lineflag_left && (lineflag_right || lineSingleOK(true)))
             {
                 encoder.clear();
                 pattern = 51;
@@ -1914,6 +1917,20 @@ int lineBarPeak(bool leftSide)
         }
     }
     return peak;
+}
+
+// 片側だけのハーフライン(レーンチェンジ)を受け付けてよいか。
+// ・見失い直後・偏差が大きい直後のガードは、はっきりした横線(縦方向の山 25 以上)なら素通り
+// ・画像が暗めのとき(最大輝度が LINE_DIM_MAX 未満)は、はっきりした横線のときだけ受け付ける。
+//   明るさ閾値の下限を 200 から 100 に下げて、暗い場所の本物を検出できるようにした代わりの条件
+//   (ログ data0053/0054: レーンチェンジのあたりは最大輝度 130〜200 と暗く、下限 200 で全部 0 になった)
+bool lineSingleOK(bool leftSide)
+{
+    bool bar = (lineBarPeak(leftSide) >= LINE_BAR_CLEAR_PEAK);
+    bool guardsOk = (lineBlankMs < LINE_BLANK_MAX_MS && lineDevBigMs == 0);
+    bool dimOk = (lineDbgMax >= LINE_DIM_MAX) || bar;
+
+    return (guardsOk || bar) && dimOk;
 }
 
 // 縦方向の山が最大になった行の番号(LINE_DBG_ROWS の添え字)
