@@ -109,6 +109,7 @@
 #define CROSS_EVIDENCE_MS 170
 // クロスラインの見逃しの判定に使う、全幅の横線の山(片側の窓の画素数の最大。窓は 27 画素)
 #define CROSS_FULL_PEAK 27
+#define BAR_ROWS_MAX 2 // 全幅の行がこれより多いフレームは、横線の証拠にしない(画面全体が白いちらつき)
 
 // カーブの減速(pattern 11)。|allDeviation[23]| が CURVE_SLOW_DEV を超えると、超えたぶん ×
 // CURVE_SLOW_RATE_PERCENT % だけ出力を下げる(最小 CURVE_SLOW_MIN_POWER)。偏差 60 で約 9% 下がる
@@ -215,6 +216,7 @@ int laneTurnPower(int basePower);
 int crankDrivePower(int basePower);
 int lineBarPeak(bool leftSide);
 bool lineSingleOK(bool leftSide);
+int lineBarRows(bool leftSide);
 bool lineCrossSeen(void);
 int lineBarPeakRow(bool leftSide);
 unsigned char dipsw_get(void);
@@ -381,6 +383,14 @@ volatile int leftBarMs;    // 左側で全幅の横線が出てからの時間�
 volatile int rightBarMs;   // 同、右側
 volatile int leftBarRow;   // その横線が出た行の番号(LINE_DBG_ROWS の添え字)
 volatile int rightBarRow;  // 同、右側
+// crossReason: 1 = 11 で検出の行に左右同時(21 へ), 2 = 52 で片側の線(lineflag)が見えた(反対側 / 同じ側の続き),
+//              3 = 52 で別フレームの横線の証拠だけ(lineflag は立っていない), 4 = 52 で検出の行に左右同時
+// laneEvent: 1 = 左ハーフ(51), 2 = 右ハーフ(51), 11 = 52->53, 12 = 52 の時間切れ->11, 13 = 52->22,
+//            21 = 53->54(中心線が切れた), 22 = 53 の時間切れ->11
+volatile int crossReason;
+volatile int laneEvent;
+volatile int laneEventAge;
+volatile unsigned char lineDbgRowCenter[6];
 volatile int crankScoreLeft;  // pattern 23 の間に見えた左側の線の最大画素数(クランクの向きの判定用)
 volatile int crankScoreRight; // 同、右側
 volatile unsigned char lineDbgImage[LINE_DBG_IMAGE_N];
@@ -418,6 +428,23 @@ typedef struct
     signed int devFar8;  // 遠い行の偏差(カーブの先読みの設計用)
     signed int devFar14;
     signed int devFar40;
+    // レーンチェンジ・クロスの判断の調査用(末尾に追加。ログ data0055 で左ハーフラインが 22 へ誤分岐した調査から)
+    signed int crossReason;   // 直近でクロス(22)へ進んだ理由(下の定義を参照)
+    signed int laneEvent;     // 直近のレーンチェンジの出来事(下の定義を参照)
+    signed int laneEventAge;  // その出来事からの経過(ms)
+    signed int barMsLeft;     // 左の全幅の横線の記録(leftBarMs)
+    signed int barMsRight;
+    signed int barRowLeft;
+    signed int barRowRight;
+    signed int barRowsLeft;   // 全幅(27)の行の数。3 以上は画面全体が白い(ちらつき)として証拠から除く
+    signed int barRowsRight;
+    signed int blankMs;       // lineBlankMs
+    signed int devBigMs;      // lineDevBigMs
+    signed int patternMs;     // cnt1(今の pattern に入ってからの ms)
+    signed int scoreLeft;     // crankScoreLeft
+    signed int scoreRight;
+    signed int rawCnt;        // エンコーダの 1 フレームぶんの生のカウント(平均する前)
+    unsigned char rowCenter[LINE_DBG_ROWS]; // 中心線の窓で閾値を超えた画素数(行 8,16,24,32,40,48)
     unsigned char lineImage[LINE_DBG_IMAGE_N];
     unsigned char lineCenterData[LINE_DBG_CENTER_N];
 
@@ -753,6 +780,27 @@ int main(void)
                 }
                 // 遠い行(8, 14, 40 行目)の偏差。列位置を変えないよう末尾に追加
                 fprintf(fp, "%d,%d,%d,", log_data[i].devFar8, log_data[i].devFar14, log_data[i].devFar40);
+                // レーンチェンジ・クロスの判断の調査用(同じく末尾に追加。列 294〜308、309〜314 は中心線の縦方向)
+                fprintf(fp, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,",
+                        log_data[i].crossReason,
+                        log_data[i].laneEvent,
+                        log_data[i].laneEventAge,
+                        log_data[i].barMsLeft,
+                        log_data[i].barMsRight,
+                        log_data[i].barRowLeft,
+                        log_data[i].barRowRight,
+                        log_data[i].barRowsLeft,
+                        log_data[i].barRowsRight,
+                        log_data[i].blankMs,
+                        log_data[i].devBigMs,
+                        log_data[i].patternMs,
+                        log_data[i].scoreLeft,
+                        log_data[i].scoreRight,
+                        log_data[i].rawCnt);
+                for (int t = 0; t < LINE_DBG_ROWS; t++)
+                {
+                    fprintf(fp, "%d,", log_data[i].rowCenter[t]);
+                }
 
                 fprintf(fp, "\n");
 
@@ -1167,6 +1215,25 @@ void intTimer(void)
             log_data[log_no].devFar8 = allDeviation[8];
             log_data[log_no].devFar14 = allDeviation[14];
             log_data[log_no].devFar40 = allDeviation[40];
+            log_data[log_no].crossReason = crossReason;
+            log_data[log_no].laneEvent = laneEvent;
+            log_data[log_no].laneEventAge = laneEventAge;
+            log_data[log_no].barMsLeft = leftBarMs;
+            log_data[log_no].barMsRight = rightBarMs;
+            log_data[log_no].barRowLeft = leftBarRow;
+            log_data[log_no].barRowRight = rightBarRow;
+            log_data[log_no].barRowsLeft = lineBarRows(true);
+            log_data[log_no].barRowsRight = lineBarRows(false);
+            log_data[log_no].blankMs = lineBlankMs;
+            log_data[log_no].devBigMs = lineDevBigMs;
+            log_data[log_no].patternMs = cnt1;
+            log_data[log_no].scoreLeft = crankScoreLeft;
+            log_data[log_no].scoreRight = crankScoreRight;
+            log_data[log_no].rawCnt = encoder.getRawCnt();
+            for (int i = 0; i < LINE_DBG_ROWS; i++)
+            {
+                log_data[log_no].rowCenter[i] = lineDbgRowCenter[i];
+            }
             for (int i = 0; i < LINE_DBG_IMAGE_N; i++)
             {
                 log_data[log_no].lineImage[i] = lineDbgImage[i];
@@ -1223,7 +1290,10 @@ void intTimer(void)
     // 左右が CROSS_EVIDENCE_MS 以内に、同じ高さ(行の番号の差が 1 以内)で出たら、クロスラインと見なす
     // (lineCrossSeen)。25 以上や、高さを問わない条件だと、遠い行の別の線と組み合わさって、本物の
     // ハーフラインをクロスラインと誤認した(ログ data0051@7043)ため
-    if (lineBarPeak(true) >= CROSS_FULL_PEAK)
+    // 全幅の行が 3 行以上ある(画面全体が白い)フレームは、横線ではなく露出のちらつきなので、証拠にしない。
+    // 左のハーフライン(レーンチェンジ)が、その 166ms 前のちらつきを証拠にクロス(22)へ誤分岐した
+    // (ログ data0055@行 1001)
+    if (lineBarPeak(true) >= CROSS_FULL_PEAK && lineBarRows(true) <= BAR_ROWS_MAX)
     {
         leftBarMs = CROSS_EVIDENCE_MS;
         leftBarRow = lineBarPeakRow(true);
@@ -1232,7 +1302,7 @@ void intTimer(void)
     {
         leftBarMs--;
     }
-    if (lineBarPeak(false) >= CROSS_FULL_PEAK)
+    if (lineBarPeak(false) >= CROSS_FULL_PEAK && lineBarRows(false) <= BAR_ROWS_MAX)
     {
         rightBarMs = CROSS_EVIDENCE_MS;
         rightBarRow = lineBarPeakRow(false);
@@ -1240,6 +1310,12 @@ void intTimer(void)
     else if (rightBarMs > 0)
     {
         rightBarMs--;
+    }
+
+    // レーンチェンジの出来事からの経過(ms。ログ用)
+    if (laneEventAge < 9999)
+    {
+        laneEventAge++;
     }
 
     // pattern 22, 23 で車がほぼ止まっている時間(1ms ごと)
@@ -1407,6 +1483,8 @@ void intTimer(void)
             {
                 encoder.clear();
                 pattern = 21;
+                crossReason = 1;
+                laneEventAge = 0;
             }
         
             // 片側だけのハーフライン(レーンチェンジ)は、ラインを見失っていた直後は受け付けない。
@@ -1418,6 +1496,8 @@ void intTimer(void)
             {
                 encoder.clear();
                 pattern = 51;
+                laneEvent = 2;
+                laneEventAge = 0;
                 laneStraightMotorPower = 80;
                 // 100 から短縮。旋回後の約 100〜200ms は画面に線が写らず、さらに新しい車線のラインが画面の
                 // 右端(x=154)から寄ってくる間も舵 0 で直進し、右へ進みすぎてラインを飛び越えて落ちた
@@ -1438,6 +1518,8 @@ void intTimer(void)
             {
                 encoder.clear();
                 pattern = 51;
+                laneEvent = 1;
+                laneEventAge = 0;
                 laneStraightMotorPower = 80;
                 laneDistance = 140;
 
@@ -1658,29 +1740,27 @@ void intTimer(void)
         if (cnt1 >= lineSkipDistance && !lineflag_left && !lineflag_right)
         {
             pattern = 53;
+            laneEvent = 11;
+            laneEventAge = 0;
             cnt1 = 0;
         }
         // クロスラインの判定は、検出の行で左右が同時に立つ場合(lineflag_cross)に加えて、直前に左右とも
         // 全幅の横線が別々のフレームで出た場合(lineCrossSeen)も含める。速度とカメラの傾きで、左右の端が
         // 検出の行を別々のフレームで通り、左クランクのクロスラインを片側ハーフライン(レーンチェンジ)と
         // 誤認した(ログ data0047@13650、data0017@12062)ため
-        if (laneHandleVal < 0 && (lineflag_left || lineCrossSeen()))
+        if ((laneHandleVal < 0 && lineflag_left) || (laneHandleVal > 0 && lineflag_right) || lineCrossSeen())
         {
-            pattern = 22;
-            break;
-        }
-        if (laneHandleVal > 0 && (lineflag_right || lineCrossSeen()))
-        {
-            pattern = 22;
-            break;
-        }
-        if (lineCrossSeen())
-        {
+            // 理由をログに残す(2 = 反対側の線が見えた, 3 = 別フレームの横線の証拠のみ, 4 = 検出の行で左右同時)
+            crossReason = lineflag_cross ? 4 : ((lineflag_left || lineflag_right) ? 2 : 3);
+            laneEvent = 13;
+            laneEventAge = 0;
             pattern = 22;
             break;
         }
         if(cnt1>1500)
         {
+            laneEvent = 12;
+            laneEventAge = 0;
             pattern =11;
             cnt1=0;
             break;
@@ -1692,13 +1772,16 @@ void intTimer(void)
 
         if(cnt1>1800)
         {
+            laneEvent = 22;
+            laneEventAge = 0;
             pattern =11;
             cnt1=0;
             break;
         }
         if (!lineflag_center)
         {
-
+            laneEvent = 21;
+            laneEventAge = 0;
             pattern = 54;
             led_m(100, 1, 1, 0);
 
@@ -1931,6 +2014,23 @@ bool lineSingleOK(bool leftSide)
     bool dimOk = (lineDbgMax >= LINE_DIM_MAX) || bar;
 
     return (guardsOk || bar) && dimOk;
+}
+
+// 全幅(CROSS_FULL_PEAK)になっている行の数。本物の横線は 1〜2 行だが、画面全体が白く飛んだフレーム
+// (ログ data0055@行 988, 991: 6 行中 4 行が左右とも 27)は 3 行以上になる
+int lineBarRows(bool leftSide)
+{
+    int rows = 0;
+
+    for (int i = 0; i < LINE_DBG_ROWS; i++)
+    {
+        int v = leftSide ? lineDbgRowLeft[i] : lineDbgRowRight[i];
+        if (v >= CROSS_FULL_PEAK)
+        {
+            rows++;
+        }
+    }
+    return rows;
 }
 
 // 縦方向の山が最大になった行の番号(LINE_DBG_ROWS の添え字)
@@ -2435,7 +2535,10 @@ void createLineFlag(int rowNum)
     // pattern 11 だけに適用する。クランクの検出(23)は、クロスラインのあとで誤検出の心配が小さく、
     // 暗い場所のクランクの印(最大輝度 140〜195)が下限 200 で全部 0 になり検出できなかった
     // (ログ data0015: 下限なしなら 23 の最初のフレームで右 27)
-    if (pattern == 11 && brightnessThreshold < LINE_BRIGHTNESS_MIN)
+    // 22, 23, 52 にも適用する(下限は 200 ではなく 100 なので、暗い場所のクランクの印 140〜195 は見える)。
+    // 真っ暗なちらつきのフレーム(最大輝度 58〜101)では、相対閾値が 54〜94 まで下がって床や画面全体が
+    // 白と判定され、クロスの直後に右クランク(41)を誤検出した(ログ data0055@行 1009〜1017)
+    if ((pattern == 11 || pattern == 22 || pattern == 23 || pattern == 52) && brightnessThreshold < LINE_BRIGHTNESS_MIN)
     {
         brightnessThreshold = LINE_BRIGHTNESS_MIN;
     }
@@ -2560,6 +2663,16 @@ void createLineFlag(int rowNum)
         }
         lineDbgRowLeft[k] = cntL;
         lineDbgRowRight[k] = cntR;
+        // 中心線の窓(centerWidth)の同じ行。レーンチェンジで中心線が切れる位置の調査用
+        int cntC = 0;
+        for (int x = IMAGE_WIDTH / 2 - centerWidth / 2; x < IMAGE_WIDTH / 2 + centerWidth / 2; x++)
+        {
+            if (getImage(x, rowY) > brightnessThreshold)
+            {
+                cntC++;
+            }
+        }
+        lineDbgRowCenter[k] = cntC;
     }
     for (int i = 0; i < LINE_DBG_IMAGE_N; i++)
     {

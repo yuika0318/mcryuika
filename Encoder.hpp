@@ -49,6 +49,7 @@ public:
     int getCourseCount(void);
     void setmaga(int value);
 
+    int getRawCnt(void);        // 平均する前の、直近 1 フレームぶんのカウント(ログ用)
     int getCnt(void);           // 10ms間のカウントを取得
     float getFilteredCnt(void); // RCフィルターを通した値を取得
     void setvalue(int value);

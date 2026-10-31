@@ -163,6 +163,11 @@ int Encoder::getCourseCount(void)
     return _course_cnt;
 }
 
+int Encoder::getRawCnt(void)
+{
+    return (int)_cnt;
+}
+
 // 10ms間のカウントを取得
 int Encoder::getCnt(void)
 {
