@@ -1249,12 +1249,12 @@ void intTimer(void)
                 encoder.clear();
                 pattern = 51;
                 laneStraightMotorPower = 80;
-                laneDistance = 140; // 125 から延長(速度を 88 に上げたら右レーンチェンジで曲がり足りなくなったため。ログ data0002)
+                laneDistance = 100; // 140 から短縮(旋回後に右へ行き過ぎて内側に落ちるため。実車所見のとおり継続時間を試す)
 
                 // 旋回後に新しい車線のラインへ戻るとき、右へ行き過ぎて内側に落ちた
                 // (ログ data0002: 偏差 d23 が -25 から +71 へ振れる)ため、舵とモータを少し下げた
                 laneHandleVal = -19; // -20 から
-                laneMotorPowerLeft = 78; // 85 から
+                laneMotorPowerLeft = 85; // 78 では旋回中に車が止まりかけた(エンコーダ 10,4,0,0,0。ログ data0005)ため 85 に戻した
                 laneMotorPowerRight = -20;
             }
             if (lineflag_left)
