@@ -66,6 +66,7 @@
 #define LANE_HOLD_TARGET 14
 #define LANE_HOLD_GAIN 3
 #define LANE_HOLD_MAX 85
+#define LANE_TURN_MAX 100 // 右レーンチェンジの旋回(pattern 55)で左モータを引き上げる上限
 
 // 下り坂の減速(pattern 11)。エンコーダ値が DOWNHILL_ENC を超えると、超えたぶん × DOWNHILL_GAIN %
 // だけ出力を下げる(最小 DOWNHILL_MIN_POWER %)
@@ -75,9 +76,13 @@
 
 // カーブの減速(pattern 11)。|allDeviation[23]| が CURVE_SLOW_DEV を超えると、超えたぶん ×
 // CURVE_SLOW_RATE_PERCENT % だけ出力を下げる(最小 CURVE_SLOW_MIN_POWER)。偏差 60 で約 9% 下がる
-#define CURVE_SLOW_DEV 30
-#define CURVE_SLOW_RATE_PERCENT 30
-#define CURVE_SLOW_MIN_POWER 70
+#define CURVE_SLOW_DEV 25          // 30 から。偏差が大きくなる前から減速する
+#define CURVE_SLOW_RATE_PERCENT 40 // 30 から
+#define CURVE_SLOW_MIN_POWER 66    // 70 から
+// 速度が CURVE_SLOW_ENC を超えているときは、超えたぶん × CURVE_SLOW_ENC_GAIN % をさらに下げる
+// (ログ data0019: 速度が上がるほどカーブの偏差の振れが大きい。山-谷の平均 15 -> 27 -> 36 -> 53)
+#define CURVE_SLOW_ENC 26
+#define CURVE_SLOW_ENC_GAIN 2
 
 //------------------------------------------------------------------//
 // マスク値設定 ×：マスクあり(無効)　○：マスク無し(有効)
@@ -170,6 +175,7 @@ unsigned char pushsw_get(void);
 void motor(int accele_l, int accele_r);
 void handle(int angle);
 int laneHoldPower(int basePower);
+int laneTurnPower(int basePower);
 unsigned char dipsw_get(void);
 unsigned char shikiichi_henkan(int gyou, int s, int sa);
 char getImage(int ix, int iy);
@@ -362,6 +368,9 @@ typedef struct
     signed int lineCrossThr;
     unsigned char rowLeft[LINE_DBG_ROWS];  // 縦方向の広がり(左)
     unsigned char rowRight[LINE_DBG_ROWS]; // 同(右)
+    signed int devFar8;  // 遠い行の偏差(カーブの先読みの設計用)
+    signed int devFar14;
+    signed int devFar40;
     unsigned char lineImage[LINE_DBG_IMAGE_N];
     unsigned char lineCenterData[LINE_DBG_CENTER_N];
 
@@ -695,6 +704,8 @@ int main(void)
                 {
                     fprintf(fp, "%d,", log_data[i].rowRight[t]);
                 }
+                // 遠い行(8, 14, 40 行目)の偏差。列位置を変えないよう末尾に追加
+                fprintf(fp, "%d,%d,%d,", log_data[i].devFar8, log_data[i].devFar14, log_data[i].devFar40);
 
                 fprintf(fp, "\n");
 
@@ -1106,6 +1117,9 @@ void intTimer(void)
                 log_data[log_no].rowLeft[i] = lineDbgRowLeft[i];
                 log_data[log_no].rowRight[i] = lineDbgRowRight[i];
             }
+            log_data[log_no].devFar8 = allDeviation[8];
+            log_data[log_no].devFar14 = allDeviation[14];
+            log_data[log_no].devFar40 = allDeviation[40];
             for (int i = 0; i < LINE_DBG_IMAGE_N; i++)
             {
                 log_data[log_no].lineImage[i] = lineDbgImage[i];
@@ -1310,12 +1324,12 @@ void intTimer(void)
                 // 100 から短縮。旋回後の約 100〜200ms は画面に線が写らず、さらに新しい車線のラインが画面の
                 // 右端(x=154)から寄ってくる間も舵 0 で直進し、右へ進みすぎてラインを飛び越えて落ちた
                 // (ログ data0014)。実車所見のとおり、曲げる時間を短くする
-                laneDistance = 80;
+                laneDistance = 110; // 80 から延長。80 では曲げなさすぎて落ちた(実車所見、ログ data0017/0018)
 
                 // 旋回後、新しい車線に十分寄れておらず、元の車線のラインが画面の左に残って、
                 // それに捕まって左へ切り戻される(ログ data0002/0008: 旋回後に d23 が +44〜+76、舵は -15〜-20)。
                 // 実車所見も「ハンドルの切りが足りない」のため、-19 から -22 に増やした
-                laneHandleVal = -25; // -22 から。旋回後も新しい車線のラインが右に残る(d23 が -25〜-43 のまま)ため
+                laneHandleVal = -28; // -25 から。曲げなさすぎて落ちたため(実車所見)。HANDLE_MAX_ANGLE(30)以内
                 laneMotorPowerLeft = 85; // 78 では旋回中に車が止まりかけた(エンコーダ 10,4,0,0,0。ログ data0005)ため 85 に戻した
                 laneMotorPowerRight = -20;
                 // pattern 55 は laneMotorPowerRight ではなく laneCounterMotorPowerRight を使う(従来は未代入で 0)。
@@ -1371,6 +1385,10 @@ void intTimer(void)
             if (curveAbsDev > CURVE_SLOW_DEV)
             {
                 int curvePower = motorSpeed - (curveAbsDev - CURVE_SLOW_DEV) * CURVE_SLOW_RATE_PERCENT / 100;
+                if ((int)encoder.getCnt() > CURVE_SLOW_ENC)
+                {
+                    curvePower -= ((int)encoder.getCnt() - CURVE_SLOW_ENC) * CURVE_SLOW_ENC_GAIN;
+                }
                 if (curvePower < CURVE_SLOW_MIN_POWER)
                 {
                     curvePower = CURVE_SLOW_MIN_POWER;
@@ -1595,7 +1613,10 @@ void intTimer(void)
     case 55:
 
         handle(laneHandleVal);
-        motor(laneMotorPowerLeft, laneCounterMotorPowerRight);
+        // 右レーンチェンジ(左モータが正)は、旋回中に速度が落ちて止まる(ログ data0017/0018:
+        // エンコーダ 20 -> 14 -> 10 -> 4 -> 1)ため、落ちたぶんだけ左モータを引き上げる(最大 LANE_TURN_MAX)。
+        // 左レーンチェンジ(左モータが負)は従来どおり
+        motor(laneMotorPowerLeft > 0 ? laneTurnPower(laneMotorPowerLeft) : laneMotorPowerLeft, laneCounterMotorPowerRight);
         if (cnt1 > laneDistance)
         {
            // while(1) motor(0, 0);
@@ -1760,6 +1781,21 @@ void motor(int accele_l, int accele_r)
 // laneHoldPower Function
 // レーンチェンジ中(pattern 52, 53)の出力。速度が落ちたぶんだけ basePower に足す
 //------------------------------------------------------------------//
+int laneTurnPower(int basePower)
+{
+    int power = basePower + (LANE_HOLD_TARGET - (int)encoder.getCnt()) * LANE_HOLD_GAIN;
+
+    if (power < basePower)
+    {
+        power = basePower;
+    }
+    if (power > LANE_TURN_MAX)
+    {
+        power = LANE_TURN_MAX;
+    }
+    return power;
+}
+
 int laneHoldPower(int basePower)
 {
     int power = basePower + (LANE_HOLD_TARGET - (int)encoder.getCnt()) * LANE_HOLD_GAIN;
