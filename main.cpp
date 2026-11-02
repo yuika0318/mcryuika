@@ -109,6 +109,10 @@
 #define CROSS_EVIDENCE_MS 170
 // クロスラインの見逃しの判定に使う、全幅の横線の山(片側の窓の画素数の最大。窓は 27 画素)
 #define CROSS_FULL_PEAK 27
+#define DRIVE_STALL_START_MS 350 // 止まってから後退するまで(失速の p90 は 18 フレーム = 300ms)
+#define DRIVE_STALL_BACK_MS 80   // 後退する時間
+#define DRIVE_STALL_BACK_POWER -60
+#define DRIVE_STALL_MIN_COURSE 300 // スタート直後(止まった状態からの発進)は対象外
 #define SHARP_PEAK 23 // 孤立した横線の山の下限(基準の 26 より少し低い)
 #define SHARP_DIFF 8  // 両隣の行との差の下限
 #define SHARP_MAX_DEV 15 // 孤立した山を使う |d23| の上限(本物の検出時は 1〜5)
@@ -384,6 +388,7 @@ volatile unsigned char lineDbgRowRight[LINE_DBG_ROWS];
 volatile int lineBlankMs;
 volatile int lineDevBigMs; // 直前に偏差が大きく外れていた時間の目安(0 なら外れていない)
 volatile int crankStallMs; // pattern 22, 23 で、車がほぼ止まっている時間(ms)
+volatile int driveStallMs; // pattern 11 で、車がほぼ止まっている時間(ms)。後退して引っかかりを外すために使う
 volatile int leftBarMs;    // 左側で全幅の横線が出てからの時間の目安(ms)
 volatile int rightBarMs;   // 同、右側
 volatile int leftBarRow;   // その横線が出た行の番号(LINE_DBG_ROWS の添え字)
@@ -449,6 +454,7 @@ typedef struct
     signed int scoreLeft;     // crankScoreLeft
     signed int scoreRight;
     signed int rawCnt;        // エンコーダの 1 フレームぶんの生のカウント(平均する前)
+    signed int driveStall;    // driveStallMs
     unsigned char rowCenter[LINE_DBG_ROWS]; // 中心線の窓で閾値を超えた画素数(行 8,16,24,32,40,48)
     unsigned char lineImage[LINE_DBG_IMAGE_N];
     unsigned char lineCenterData[LINE_DBG_CENTER_N];
@@ -806,6 +812,7 @@ int main(void)
                 {
                     fprintf(fp, "%d,", log_data[i].rowCenter[t]);
                 }
+                fprintf(fp, "%d,", log_data[i].driveStall); // 列 315
 
                 fprintf(fp, "\n");
 
@@ -1235,6 +1242,7 @@ void intTimer(void)
             log_data[log_no].scoreLeft = crankScoreLeft;
             log_data[log_no].scoreRight = crankScoreRight;
             log_data[log_no].rawCnt = encoder.getRawCnt();
+            log_data[log_no].driveStall = driveStallMs;
             for (int i = 0; i < LINE_DBG_ROWS; i++)
             {
                 log_data[log_no].rowCenter[i] = lineDbgRowCenter[i];
@@ -1334,6 +1342,19 @@ void intTimer(void)
     else
     {
         crankStallMs = 0;
+    }
+
+    // pattern 11 で車が止まっている時間(1ms ごと)。スタート直後は除く
+    if (pattern == 11 && (int)encoder.getCnt() <= 1 && encoder.getCourseCount() >= DRIVE_STALL_MIN_COURSE)
+    {
+        if (driveStallMs < 2000)
+        {
+            driveStallMs++;
+        }
+    }
+    else
+    {
+        driveStallMs = 0;
     }
 
     if (debug_mode != 0 || initFlag != 0)
@@ -1594,12 +1615,26 @@ void intTimer(void)
             // 上限を超えたら 100 ではなく上限に抑える。出力 100 だと、ほぼ必ずエンコーダが 0 になって
             // 止まる(出力 100 が 3 フレーム続いた間の平均エンコーダ 0.3〜1.2、85〜99 では 19。
             // ログ data0041/0045/0050/0055/0058)。上限の定義と、従来のコードが食い違っていた
+            // 止まってしまったあとの復帰は、出力が高いほど早かった(ログ data0001〜0061 の 400 件の失速:
+            // 出力 100 の中央値 5 フレーム、80〜99 は 8 フレーム)。前回「100 だから止まる」と判断して 84 に
+            // 抑えたが、因果が逆(止まったから引き上げられて 100 になる)だったため、従来の 100 に戻す
             if (motorSpeed > LOWSPEED_MAX_POWER)
             {
-                motorSpeed = LOWSPEED_MAX_POWER;
+                motorSpeed = MAX_MOTOR_POWER;
             }
         }
         motor(motorSpeed, motorSpeed);
+        // 駆動系が一定の回転角で引っかかって止まり、そのまま動かないことがある(ログ data0060/0061:
+        // 失速の開始位置が走行距離の 72 カウントごとに集まる。過去の全走行も同じ)。
+        // 止まって DRIVE_STALL_START_MS 経ったら、短く後退して引っかかりを外し、助走をつけ直す
+        if (driveStallMs >= DRIVE_STALL_START_MS && driveStallMs < DRIVE_STALL_START_MS + DRIVE_STALL_BACK_MS)
+        {
+            motor(DRIVE_STALL_BACK_POWER, DRIVE_STALL_BACK_POWER);
+        }
+        else if (driveStallMs >= DRIVE_STALL_START_MS + DRIVE_STALL_BACK_MS)
+        {
+            driveStallMs = 0;
+        }
         // ゲイン: 0.28 だとカーブで大きくずれ(|d23|>40 が17%)、0.35 だと蛇行が増えた(舵の符号反転が
         // 0.3回/秒 から 0.5〜1.4回/秒、ログ data0001〜0006)。中間の 0.31 にしたが、実車でまだ
         // 高いとの所見のため 0.295 にした
