@@ -59,6 +59,10 @@
 // 片側ハーフラインを受け付けない lineBlankMs の下限(ms)と上限(ms)。本物は 0 だった
 #define LINE_BLANK_MAX_MS 100
 
+// クロスライン後(pattern 22, 23)に、車がほぼ止まっていたら出力を上げて動かす
+#define CRANK_STALL_MS 150
+#define CRANK_STALL_POWER 85
+
 // 片側ハーフラインの「孤立した山」による検出(lineHalf)。検出の行(24〜27)の合算が基準の 26 に届かなくても、
 // 縦方向 6 行のうち手前の行を除く 5 行のどれかが SHARP_PEAK 以上で、両隣の行より SHARP_DIFF 以上高ければ横線と見なす
 // (ログ data0089@行 917〜924: 右ハーフラインが 23〜25 止まりで見逃された。隣の行は 7〜14)
@@ -358,6 +362,7 @@ volatile unsigned char lineDbgRowLeft[LINE_DBG_ROWS];
 volatile unsigned char lineDbgRowRight[LINE_DBG_ROWS];
 // ライン(中心線を含む白)を見失っていた時間の目安。見失い中の片側ハーフライン検出を無視するのに使う
 volatile int lineBlankMs;
+volatile int crankStallMs; // pattern 22, 23 で、車がほぼ止まっている時間(ms)
 volatile int laneTurnStartCount; // 右レーンチェンジの旋回(pattern 55)を始めたときの走行距離
 volatile bool laneTurnDone;
 volatile int crankRightMs = CRANK_RIGHT_MS; // 右クランク(41)の継続時間(入口の速度で変える)
@@ -1178,6 +1183,19 @@ void intTimer(void)
         lineBlankMs--;
     }
 
+    // pattern 22, 23 で車がほぼ止まっている時間(1ms ごと)
+    if ((pattern == 22 || pattern == 23) && (int)encoder.getCnt() <= 1)
+    {
+        if (crankStallMs < 2000)
+        {
+            crankStallMs++;
+        }
+    }
+    else
+    {
+        crankStallMs = 0;
+    }
+
     if (debug_mode != 0 || initFlag != 0)
     {
         return; // デバッグモードなら、ここで割り込み終了
@@ -1345,7 +1363,7 @@ void intTimer(void)
                 // 旋回後、新しい車線に十分寄れておらず、元の車線のラインが画面の左に残って、
                 // それに捕まって左へ切り戻される(ログ data0002/0008: 旋回後に d23 が +44〜+76、舵は -15〜-20)。
                 // 実車所見も「ハンドルの切りが足りない」のため、-19 から -22 に増やした
-                laneHandleVal = -20; // -21 から(曲げすぎ感があるため 20 にする。実車所見)。その前は -20 から(旋回後に元の車線の線が左に残って切り戻される。曲げ不足と見て 21 にする。実車所見)。その前は -21 から(実車所見で 20 にする)。その前は -20 から(実車所見で 21 にする。-25 のログは data0077、-20 は data0079〜0080)。その前は -22 から。旋回後も新しい車線のラインが右に残る(d23 が -25〜-43 のまま)ため
+                laneHandleVal = -18; // -20 から(実車所見で 18 にする)。その前は -21 から(曲げすぎ感があるため 20 にする。実車所見)。その前は -20 から(旋回後に元の車線の線が左に残って切り戻される。曲げ不足と見て 21 にする。実車所見)。その前は -21 から(実車所見で 20 にする)。その前は -20 から(実車所見で 21 にする。-25 のログは data0077、-20 は data0079〜0080)。その前は -22 から。旋回後も新しい車線のラインが右に残る(d23 が -25〜-43 のまま)ため
                 laneMotorPowerLeft = 75; // 80 から(曲げすぎ感があるため。実車所見)。その前は 95 から(実車所見で 80 にする)。その前は 85 から(実車所見で上げる。旋回開始時のエンコーダが 0〜7 と低い。ログ data0079/0080)。その前は 78 では旋回中に車が止まりかけた(エンコーダ 10,4,0,0,0。ログ data0005)ため 85 に戻した
                 laneMotorPowerRight = -20;
                 // pattern 55 は laneMotorPowerRight ではなく laneCounterMotorPowerRight を使う(従来は未代入で 0)。
@@ -1491,7 +1509,9 @@ void intTimer(void)
         // クロスラインを読み飛ばす
         // motor(0, 0);
         // break;
-        motor(60, 60);
+        // 止まって CRANK_STALL_MS 続いたら出力を CRANK_STALL_POWER にする(60% / 45% のまま動けず、右クランクの印に
+        // 届かなかった。ログ data0114@行 787〜915: エンコーダ 0 のまま 23 に 130 フレーム)
+        motor(crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 60, crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 60);
         myHandleVal = allDeviation[20] * 0.2;
         handle(myHandleVal);
         if (cnt1>= 130 && !lineflag_left && !lineflag_right)
@@ -1542,9 +1562,10 @@ void intTimer(void)
             led_m(100, 0, 1, 1);
             // 右クランクが曲がらない走行があった(ログ data0004: 出口後もラインが右の x=131 に残り、
             // 車が止まった。ほかの4回は出口で中央に戻る)。舵を -22 から -24 に、右輪を -90 から -100 にした
-            // 内側に落ちるため(実車所見)、舵を -24 から -21、右モータを -100 から -92 にする
-            handle(-21);
-            motor(100, -92);
+            // 舵 -21・右モータ -92 は、右クランクが検出できても曲がらない症状が出たため、左クランクと対称の
+            // -24・-100 に戻した(左クランクは 24・±100 で曲がっている。実車所見、ログ data0114 の調査)
+            handle(-24);
+            motor(100, -100);
             pattern = 41;
             // 入口の速度で旋回を短くする変更は戻した(実車所見: 減速しすぎ)。410ms 固定
             crankRightMs = CRANK_RIGHT_MS;
@@ -1564,7 +1585,7 @@ void intTimer(void)
         {
             crankScoreRight = lineDbgRight;
         }
-        motor(45, 45);
+        motor(crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 45, crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 45);
         myHandleVal = allDeviation[20] * 0.2;
         handle(myHandleVal);
         break;
