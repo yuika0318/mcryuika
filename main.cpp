@@ -2055,18 +2055,39 @@ int lineBarPeak(bool leftSide)
 // ・「はっきりした横線」は、山が 25 以上で、検出の行(24 行目以降 = 添え字 2 以降)にあり、20 以上の行が 2 行以下のもの。
 //   カーブで寝た線(15/20/25/25/23/21)や、遠い行だけの山(25/15/0/0/0/0)は含めない
 //   (ログ data0062@行 518: カーブの右の線をハーフラインと誤検出、@行 704: 止まった車が遠い行の山で誤検出)
+// ・どの受け付けでも、形が横線であること: 18 以上の行が 2 行以下で、反対側の山が 20 未満
+//   (ログ data0064@行 238 / data0065@行 458: 坂下・カーブで線が広がって 4 行・3 行が高い形を誤検出。
+//   data0066@行 173: 止まった車が左右とも 20 前後の塊を誤検出)
 bool lineSingleOK(bool leftSide)
 {
     int highRows = 0;
     for (int i = 0; i < LINE_DBG_ROWS; i++)
     {
         int v = leftSide ? lineDbgRowLeft[i] : lineDbgRowRight[i];
-        if (v >= 20)
+        if (v >= 18)
         {
             highRows++;
         }
     }
-    bool bar = (lineBarPeak(leftSide) >= LINE_BAR_CLEAR_PEAK) && lineBarPeakRow(leftSide) >= 2 && highRows <= 2;
+    // 止まって 150ms 以上たっているときは受け付けない(止まった車が同じ線を繰り返し検出して、
+    // 止まったまま 52 → 55 を繰り返した。ログ data0061 の最後)
+    if (highRows > 2 || lineBarPeak(!leftSide) >= 20 || driveStallMs >= 150)
+    {
+        return false;
+    }
+    // 山の行が、両隣の行より SHARP_DIFF 以上高い(孤立している)こと
+    int pr = lineBarPeakRow(leftSide);
+    int pv = leftSide ? lineDbgRowLeft[pr] : lineDbgRowRight[pr];
+    bool isolated = true;
+    if (pr > 0)
+    {
+        isolated = isolated && (pv - (leftSide ? lineDbgRowLeft[pr - 1] : lineDbgRowRight[pr - 1]) >= SHARP_DIFF);
+    }
+    if (pr < LINE_DBG_ROWS - 1)
+    {
+        isolated = isolated && (pv - (leftSide ? lineDbgRowLeft[pr + 1] : lineDbgRowRight[pr + 1]) >= SHARP_DIFF);
+    }
+    bool bar = (lineBarPeak(leftSide) >= LINE_BAR_CLEAR_PEAK) && pr >= 2 && isolated;
     bool guardsOk = (lineBlankMs < LINE_BLANK_MAX_MS && lineDevBigMs == 0);
     bool dimOk = (lineDbgMax >= LINE_DIM_MAX) || bar;
 
@@ -2083,7 +2104,9 @@ bool lineBarSharp(bool leftSide)
     {
         return false;
     }
-    for (int i = 0; i < LINE_DBG_ROWS; i++)
+    // 一番手前の行(添え字 5)は除く。斜めの線・カーブの線は、手前の行ほど画素が増えて、そこだけ山に見える
+    // (ログ data0066@行 63, data0061@行 686, 1039: 0/9/12/14/15/23 のように手前に向かって増える形)
+    for (int i = 0; i < LINE_DBG_ROWS - 1; i++)
     {
         int v = leftSide ? lineDbgRowLeft[i] : lineDbgRowRight[i];
         if (v < SHARP_PEAK)
