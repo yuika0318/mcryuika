@@ -84,6 +84,10 @@
 #define SHARP_MAX_DEV 10 // 8 から(ログ data0091@行 897 の d23 が 7〜9 で境目だったため)。その前は 15 から。孤立した山を使う |d23| の上限(本物の検出時は 1〜5)。坂下は偏差が大きい
 #define SHARP_DIM_MAX 213 // 最大輝度がこれ未満のフレームでは使わない
 
+// 左クランク(pattern 31)の継続時間(ms)。最長 440、新しい線が正面に見え続けたら最短 330 以降で終わる
+#define CRANK_LEFT_MS 440
+#define CRANK_LEFT_MIN_MS 330
+#define CRANK_LEFT_END_DEV 12
 // 右クランク(pattern 41)の継続時間(ms)
 #define CRANK_RIGHT_MS 410
 // 線が正面に見えても、これ未満では終わらない。200 だと、新しい線が見えた最初のフレーム(283ms)で終わって
@@ -387,7 +391,8 @@ volatile int crankStallMs; // pattern 22, 23 で、車がほぼ止まってい�
 volatile int laneTurnStartCount; // 右レーンチェンジの旋回(pattern 55)を始めたときの走行距離
 volatile bool laneTurnDone;
 volatile int crankRightMs = CRANK_RIGHT_MS;
-volatile int crankRightEndFrames; // 右クランク(41)の継続時間(入口の速度で変える)
+volatile int crankRightEndFrames;
+volatile int crankLeftEndMs; // 右クランク(41)の継続時間(入口の速度で変える)
 volatile int crankScoreLeft;  // pattern 23 の間に見えた左側の線の最大画素数(クランクの向きの判定用)
 volatile int crankScoreRight; // 同、右側
 volatile unsigned char lineDbgImage[LINE_DBG_IMAGE_N];
@@ -1626,8 +1631,20 @@ void intTimer(void)
         // 左クランククリア処理　安定するまで少し待つ
 
         led_m(100, 1, 0, 1);
-        if (cnt1>= 375) // 410 から短縮(満充電での曲がりすぎ対策)
+        // 時間 375ms だけでは曲がり足りない(出口の偏差が +33〜+45 と、新しい線が左に残る。ログ data0005/0008/0099/0114)ため、
+        // 最長を CRANK_LEFT_MS(440ms)に延ばし、新しい線が正面に見え続けたら(最短 CRANK_LEFT_MIN_MS 以降)早く終わる。
+        // 満充電で曲がりすぎるとき(以前の所見)は、線が見えた時点で終わるので曲がりすぎない
+        if (cnt1 >= CRANK_LEFT_MIN_MS && lineflag_center && !lineflag_left && !lineflag_right && abs(allDeviation[23]) <= CRANK_LEFT_END_DEV)
         {
+            crankLeftEndMs++;
+        }
+        else
+        {
+            crankLeftEndMs = 0;
+        }
+        if (cnt1 >= CRANK_LEFT_MS || crankLeftEndMs >= CRANK_RIGHT_END_HOLD_MS) // 375 は 410 から短縮(満充電での曲がりすぎ対策)
+        {
+            crankLeftEndMs = 0;
             //while(1) motor(0, 0);
             encoder.clear();
             pattern = 11;
