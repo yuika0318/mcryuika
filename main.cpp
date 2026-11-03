@@ -121,12 +121,15 @@
 #define LANE_TURN_COUNT_RIGHT 90 // 115 から(電池を替えたら右レーンチェンジが曲がりすぎた。実車所見)。時間 100ms で進んだ距離の中央値は 111〜122
 #define LANE_TURN_MIN_MS 60
 #define LANE_TURN_MAX_MS 250
-#define NORMAL_MAX_POWER 78 // 73 から(新しい電池で速度が遅いと感じたため。実車所見)。その前は 76 から 73 に下げた。
+#define NORMAL_MAX_POWER 85 // 78 から(PI 制御で電池が弱いときに出力を上げる余地を作る。速すぎるときは積分が下げる)。その前は 78// 73 から(新しい電池で速度が遅いと感じたため。実車所見)。その前は 76 から 73 に下げた。
 //#define NORMAL_MAX_POWER_OLD 73  // 通常トレース(pattern 11)の出力の上限(%)。76 から(実車所見: 通常を少しだけ下げる)。その前は 70 から
 #define UPHILL_START_DEFICIT 3 // 4 から(上り坂の速度が遅いため、早めに上限を上げる。実車所見)。// 目標より速度がこれ以上落ちたら、上り坂とみなして上限を上げる
 #define UPHILL_GAIN 5          // 3 から。落ちたぶん × この値(%)だけ上限を上げる
 #define UPHILL_MAX_POWER 95    // 90 から。上り坂の出力の上限(%)
-#define SPEED_TARGET_ENC 27 // 23 から(新しい電池で遅いと感じたため。完走したログ data0008/0009 の平均 25〜26 より少し速く)。その前は 24 から(通常を少しだけ下げる。実車所見)。その前は 22 から(通常をもう少し上げる)。 // 通常トレースのエンコーダの目標(基本出力 82 のときの平均 22.5 が完走した ログ data0099)
+#define SPEED_TARGET_ENC 25 // 27 から(電池を替えたら速すぎたため PI 制御で合わせる。完走したログ data0008/0009 の平均は 25〜26)。その前は 27 // 23 から// 23 から(新しい電池で遅いと感じたため。完走したログ data0008/0009 の平均 25〜26 より少し速く)。その前は 24 から(通常を少しだけ下げる。実車所見)。その前は 22 から(通常をもう少し上げる)。 // 通常トレースのエンコーダの目標(基本出力 82 のときの平均 22.5 が完走した ログ data0099)
+#define SPEED_BASE_POWER 72   // 速度制御の基本出力(%)。エンコーダの目標との差で、これに足し引きする
+#define SPEED_KI 0.004f       // 積分のゲイン(%/ms/エンコーダ 1)。差 5 で約 20%/秒
+#define SPEED_INT_MAX 35.0f   // 積分の上限(±%)
 #define SPEED_FB_GAIN 2       // 目標との差 1 あたりの出力の補正(%)
 #define SPEED_FB_GAIN_FAST 2 // 3 から戻す(目標を超えたぶんの補正が強く、速度が目標より上がりにくかった)。 // 目標より速いときの補正(%/エンコーダ 1)。電池を替えて速くなったときに出力を下げる
 #define SPEED_FB_MIN_POWER 45 // 補正で下げる下限。60 から(電圧が高いと 60% でも速すぎるため)
@@ -393,6 +396,7 @@ volatile int laneTurnStartCount; // 右レーンチェンジの旋回(pattern 55
 volatile bool laneTurnDone;
 volatile int crankRightMs = CRANK_RIGHT_MS;
 volatile int crankRightEndFrames;
+volatile float speedIntegral; // 通常トレースの速度制御(PI)の積分(%)
 volatile int crankLeftEndMs; // 右クランク(41)の継続時間(入口の速度で変える)
 volatile int crankScoreLeft;  // pattern 23 の間に見えた左側の線の最大画素数(クランクの向きの判定用)
 volatile int crankScoreRight; // 同、右側
@@ -1453,8 +1457,11 @@ void intTimer(void)
         if ((int)encoder.getCnt() > STALL_BOOST_ENC)
         {
             // 目標より速いとき(電池の電圧が高いとき)は、補正を強くする(SPEED_FB_GAIN_FAST)
-            int speedErr = SPEED_TARGET_ENC - (int)encoder.getCnt();
-            int speedFb = motorAcsel + speedErr * (speedErr < 0 ? SPEED_FB_GAIN_FAST : SPEED_FB_GAIN);
+            // 比例だけの補正では、電池が替わると目標との差が残る(新しい電池で速すぎた。実車所見)。
+            // 差を積み分(speedIntegral)にためて、エンコーダが目標になるまで出力を調整する(PI 制御)
+            float speedErrF = (float)SPEED_TARGET_ENC - (float)encoder.getCnt();
+            float speedFbF = SPEED_BASE_POWER + speedErrF * (speedErrF < 0 ? SPEED_FB_GAIN_FAST : SPEED_FB_GAIN) + speedIntegral;
+            int speedFb = (int)speedFbF;
             if (speedFb > MAX_MOTOR_POWER)
             {
                 speedFb = MAX_MOTOR_POWER;
@@ -1462,6 +1469,19 @@ void intTimer(void)
             if (speedFb < SPEED_FB_MIN_POWER)
             {
                 speedFb = SPEED_FB_MIN_POWER;
+            }
+            // 出力が上下限に張り付いているときは積分しない(積分が溜まりすぎるのを防ぐ)
+            if (!((speedFbF >= MAX_MOTOR_POWER && speedErrF > 0) || (speedFbF <= SPEED_FB_MIN_POWER && speedErrF < 0)))
+            {
+                speedIntegral += speedErrF * SPEED_KI;
+                if (speedIntegral > SPEED_INT_MAX)
+                {
+                    speedIntegral = SPEED_INT_MAX;
+                }
+                if (speedIntegral < -SPEED_INT_MAX)
+                {
+                    speedIntegral = -SPEED_INT_MAX;
+                }
             }
             if ((int)encoder.getCnt() <= DOWNHILL_ENC)
             {
