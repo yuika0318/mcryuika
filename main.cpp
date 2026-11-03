@@ -76,6 +76,8 @@
 // カーブの減速(pattern 11)。|allDeviation[23]| が CURVE_SLOW_DEV を超えると、超えたぶん ×
 // CURVE_SLOW_RATE_PERCENT % だけ出力を下げる(最小 CURVE_SLOW_MIN_POWER)。速度が CURVE_SLOW_ENC を超えて
 // いるときは、超えたぶん × CURVE_SLOW_ENC_GAIN をさらに下げる(昼前の版にカーブの速度を落とす分だけ足した。実車所見)
+#define STALL_BOOST_ENC 2          // エンコーダがこれ以下(止まっている)なら出力を 100 にする
+#define STALL_BOOST_MIN_COURSE 300 // スタート直後は対象外
 #define CURVE_SLOW_DEV 25
 #define CURVE_SLOW_RATE_PERCENT 40
 #define CURVE_SLOW_MIN_POWER 64
@@ -1315,7 +1317,7 @@ void intTimer(void)
                 // 旋回後、新しい車線に十分寄れておらず、元の車線のラインが画面の左に残って、
                 // それに捕まって左へ切り戻される(ログ data0002/0008: 旋回後に d23 が +44〜+76、舵は -15〜-20)。
                 // 実車所見も「ハンドルの切りが足りない」のため、-19 から -22 に増やした
-                laneHandleVal = -20; // -25 から(実車所見で 20 を試す。-25 のログは data0077)。その前は -22 から。旋回後も新しい車線のラインが右に残る(d23 が -25〜-43 のまま)ため
+                laneHandleVal = -21; // -20 から(実車所見で 21 にする。-25 のログは data0077、-20 は data0079〜0080)。その前は -22 から。旋回後も新しい車線のラインが右に残る(d23 が -25〜-43 のまま)ため
                 laneMotorPowerLeft = 95; // 85 から(実車所見で上げる。旋回開始時のエンコーダが 0〜7 と低い。ログ data0079/0080)。その前は 78 では旋回中に車が止まりかけた(エンコーダ 10,4,0,0,0。ログ data0005)ため 85 に戻した
                 laneMotorPowerRight = -20;
                 // pattern 55 は laneMotorPowerRight ではなく laneCounterMotorPowerRight を使う(従来は未代入で 0)。
@@ -1381,6 +1383,14 @@ void intTimer(void)
                     motorSpeed = curvePower;
                 }
             }
+        }
+        // 約 0.5 秒に 1 回、モーターが止まって(エンコーダ 0)、再び動き出す。止まっている時間が長いほど
+        // 蛇行(グラグラ)する(ログ data0081: 380ms 止まったあと偏差が +40 から -60 まで振れた)。
+        // 出力を 100 にすると復帰が早かった(中央値 5〜6 フレーム。出力 88 のままは 9 フレーム。
+        // ログ data0062〜0082)ため、止まっている間だけ 100 にする。スタート直後は対象外
+        if ((int)encoder.getCnt() <= STALL_BOOST_ENC && encoder.getCourseCount() >= STALL_BOOST_MIN_COURSE)
+        {
+            motorSpeed = MAX_MOTOR_POWER;
         }
         motor(motorSpeed, motorSpeed);
         // ゲイン: 0.28 だとカーブで大きくずれ(|d23|>40 が17%)、0.35 だと蛇行が増えた(舵の符号反転が
