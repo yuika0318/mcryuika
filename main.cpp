@@ -69,9 +69,9 @@
 
 // 下り坂の減速(pattern 11)。エンコーダ値が DOWNHILL_ENC を超えると、超えたぶん × DOWNHILL_GAIN %
 // だけ出力を下げる(最小 DOWNHILL_MIN_POWER %)
-#define DOWNHILL_ENC 33
-#define DOWNHILL_GAIN 2
-#define DOWNHILL_MIN_POWER 70
+#define DOWNHILL_ENC 28 // 33 から(充電が多いと速すぎるため。実車所見)
+#define DOWNHILL_GAIN 3
+#define DOWNHILL_MIN_POWER 64
 
 // カーブの減速(pattern 11)。|allDeviation[23]| が CURVE_SLOW_DEV を超えると、超えたぶん ×
 // CURVE_SLOW_RATE_PERCENT % だけ出力を下げる(最小 CURVE_SLOW_MIN_POWER)。速度が CURVE_SLOW_ENC を超えて
@@ -1339,7 +1339,7 @@ void intTimer(void)
         }
         
         motorTarget = 65; // エンコーダー目標値
-        motorAcsel = 88;  // アクセル値(82 から上げた。実車所見「スピードをもう少し上げてよい」)
+        motorAcsel = 80;  // アクセル値(88 から。充電が多いと速すぎる(エンコーダ平均 25〜26、最大 46。ログ data0083〜0085)ため下げる。実車所見)。その前は 82 から上げた。実車所見「スピードをもう少し上げてよい」)
         motorBreake = 52; // ブレーキ値
         motorNul = 65;    // ニュートラル値
 
