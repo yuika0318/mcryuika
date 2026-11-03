@@ -90,7 +90,8 @@
 // いるときは、超えたぶん × CURVE_SLOW_ENC_GAIN をさらに下げる(昼前の版にカーブの速度を落とす分だけ足した。実車所見)
 #define STALL_BOOST_ENC 2          // エンコーダがこれ以下(止まっている)なら出力を 100 にする
 #define STALL_BOOST_MIN_COURSE 300 // スタート直後は対象外
-#define SPEED_TARGET_ENC 22   // 通常トレースのエンコーダの目標(基本出力 82 のときの平均 22.5 が完走した ログ data0099)
+#define NORMAL_MAX_POWER 70   // 通常トレース(pattern 11)の出力の上限(%)
+#define SPEED_TARGET_ENC 22  // 通常トレースのエンコーダの目標(基本出力 82 のときの平均 22.5 が完走した ログ data0099)
 #define SPEED_FB_GAIN 2       // 目標との差 1 あたりの出力の補正(%)
 #define SPEED_FB_MIN_POWER 60 // 補正で下げる下限
 #define CURVE_SLOW_DEV 25
@@ -1432,6 +1433,12 @@ void intTimer(void)
         if ((int)encoder.getCnt() <= STALL_BOOST_ENC && encoder.getCourseCount() >= STALL_BOOST_MIN_COURSE)
         {
             motorSpeed = MAX_MOTOR_POWER;
+        }
+        // 通常トレースの出力の上限(実車所見: 速度が出すぎる。100% まで上げない)。止まっている間の引き上げと
+        // 速度の補正の上げ幅も、この上限までにする
+        if (motorSpeed > NORMAL_MAX_POWER)
+        {
+            motorSpeed = NORMAL_MAX_POWER;
         }
         motor(motorSpeed, motorSpeed);
         // ゲイン: 0.28 だとカーブで大きくずれ(|d23|>40 が17%)、0.35 だと蛇行が増えた(舵の符号反転が
