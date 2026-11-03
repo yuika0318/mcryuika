@@ -117,7 +117,7 @@
 #define STALL_BOOST_ENC 2          // エンコーダがこれ以下(止まっている)なら出力を 100 にする
 #define STALL_BOOST_MIN_COURSE 300 // スタート直後は対象外
 // 右レーンチェンジの旋回(pattern 55)の終わり: 進んだ距離 LANE_TURN_COUNT_RIGHT カウント以上(最短 LANE_TURN_MIN_MS、最長 LANE_TURN_MAX_MS)
-#define LANE_TURN_COUNT_RIGHT 102 // 90 から(ギリギリ乗れる程度で、旋回後に元の線と新しい線の間をふらつくため。ログ data0010/0011)。その前は 115 から(電池を替えたら右レーンチェンジが曲がりすぎた。実車所見)。時間 100ms で進んだ距離の中央値は 111〜122
+#define LANE_TURN_COUNT_RIGHT 90 // 115 から(電池を替えたら右レーンチェンジが曲がりすぎた。実車所見)。時間 100ms で進んだ距離の中央値は 111〜122
 #define LANE_TURN_MIN_MS 60
 #define LANE_TURN_MAX_MS 250
 #define NORMAL_MAX_POWER 78 // 73 から(新しい電池で速度が遅いと感じたため。実車所見)。その前は 76 から 73 に下げた。
