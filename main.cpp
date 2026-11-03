@@ -109,6 +109,9 @@
 #define CROSS_EVIDENCE_MS 170
 // クロスラインの見逃しの判定に使う、全幅の横線の山(片側の窓の画素数の最大。窓は 27 画素)
 #define CROSS_FULL_PEAK 27
+#define CRANK_FAST_ENC 16     // 右クランクの入口がこれより速いと、旋回を短くする
+#define CRANK_FAST_GAIN 5     // 超えたぶん × この値(ms)だけ短くする
+#define CRANK_RIGHT_MIN_MS 320
 #define DRIVE_STALL_START_MS 350 // 止まってから後退するまで(失速の p90 は 18 フレーム = 300ms)
 #define DRIVE_STALL_BACK_MS 80   // 後退する時間
 #define DRIVE_STALL_BACK_POWER -60
@@ -401,6 +404,7 @@ volatile int crossReason;
 volatile int laneEvent;
 volatile int laneEventAge;
 volatile unsigned char lineDbgRowCenter[6];
+volatile int crankRightMs = 390; // 右クランク(41)の継続時間(入口の速度で変える)
 volatile int crankScoreLeft;  // pattern 23 の間に見えた左側の線の最大画素数(クランクの向きの判定用)
 volatile int crankScoreRight; // 同、右側
 volatile unsigned char lineDbgImage[LINE_DBG_IMAGE_N];
@@ -1716,6 +1720,17 @@ void intTimer(void)
             handle(-24);
             motor(100, -100);
             pattern = 41;
+            // 入口が速いほど出口で曲がりすぎる(出口の偏差の最大: 入口のエンコーダ 15 以下 +8〜+21、
+            // 23 で +36、29 で +57。ログ data0060〜0068)ため、速いぶん旋回を短くする
+            crankRightMs = 390;
+            if ((int)encoder.getCnt() > CRANK_FAST_ENC)
+            {
+                crankRightMs = 390 - ((int)encoder.getCnt() - CRANK_FAST_ENC) * CRANK_FAST_GAIN;
+                if (crankRightMs < CRANK_RIGHT_MIN_MS)
+                {
+                    crankRightMs = CRANK_RIGHT_MIN_MS;
+                }
+            }
             encoder.clear();
             break;
         }
@@ -1756,7 +1771,7 @@ void intTimer(void)
         led_m(100, 0, 1, 1);
         // 410 から短縮。右クランクの出口は「曲げすぎ」が多い(実車所見。ログの出口でも、曲げすぎ6件に対し
         // 曲げ足りず2件)。速度をそろえた(crankDrivePower)うえで、旋回を約5%短くする
-        if (cnt1>= 390)
+        if (cnt1>= crankRightMs)
         {
            // while(1) motor(0, 0);
             encoder.clear();
@@ -1797,6 +1812,11 @@ void intTimer(void)
             crossReason = lineflag_cross ? 4 : ((lineflag_left || lineflag_right) ? 2 : 3);
             laneEvent = 13;
             laneEventAge = 0;
+            // 11 から 21 経由で 22 に入るときは cnt1 = 0 にしている。52 から直接入るとき cnt1 が 52 の経過時間のまま
+            // で、22 の「130ms 読み飛ばす」がすぐに終わり、クロスの途中で 23 に入った
+            // (ログ data0074@行 322: 52 が 8 フレームで 23 へ。クロスの2本目をクランクの印と誤認して右クランクに入った)
+            cnt1 = 0;
+            encoder.clear();
             pattern = 22;
             break;
         }
