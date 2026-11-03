@@ -115,7 +115,7 @@
 // カーブの減速(pattern 11)。|allDeviation[23]| が CURVE_SLOW_DEV を超えると、超えたぶん ×
 // CURVE_SLOW_RATE_PERCENT % だけ出力を下げる(最小 CURVE_SLOW_MIN_POWER)。速度が CURVE_SLOW_ENC を超えて
 // いるときは、超えたぶん × CURVE_SLOW_ENC_GAIN をさらに下げる(昼前の版にカーブの速度を落とす分だけ足した。実車所見)
-#define STALL_BOOST_POWER 85       // 止まっている間の出力(%)。100 から(再発進で急加速して速すぎるため。実車所見)
+#define STALL_BOOST_POWER 100      // 止まっている間の出力(%)。85 では動き出せず、出力 85 でエンコーダ 0 が 10 フレーム以上続いた(ログ data0018〜0020)ため、100 に戻す。急加速は微分(SPEED_KD)で抑える
 #define SPEED_KD 3.0f              // 加速度(エンコーダの1フレームあたりの増加)1 あたり出力を下げる(%)
 #define STALL_BOOST_ENC 2         // エンコーダがこれ以下(止まっている)なら出力を 100 にする
 #define STALL_BOOST_MIN_COURSE 300 // スタート直後は対象外
