@@ -73,6 +73,15 @@
 #define DOWNHILL_GAIN 2
 #define DOWNHILL_MIN_POWER 70
 
+// カーブの減速(pattern 11)。|allDeviation[23]| が CURVE_SLOW_DEV を超えると、超えたぶん ×
+// CURVE_SLOW_RATE_PERCENT % だけ出力を下げる(最小 CURVE_SLOW_MIN_POWER)。速度が CURVE_SLOW_ENC を超えて
+// いるときは、超えたぶん × CURVE_SLOW_ENC_GAIN をさらに下げる(昼前の版にカーブの速度を落とす分だけ足した。実車所見)
+#define CURVE_SLOW_DEV 25
+#define CURVE_SLOW_RATE_PERCENT 40
+#define CURVE_SLOW_MIN_POWER 64
+#define CURVE_SLOW_ENC 24
+#define CURVE_SLOW_ENC_GAIN 2
+
 //------------------------------------------------------------------//
 // マスク値設定 ×：マスクあり(無効)　○：マスク無し(有効)
 //------------------------------------------------------------------//
@@ -1352,6 +1361,25 @@ void intTimer(void)
             if (motorSpeed < DOWNHILL_MIN_POWER)
             {
                 motorSpeed = DOWNHILL_MIN_POWER;
+            }
+        }
+        {
+            int curveAbsDev = abs(allDeviation[23]);
+            if (curveAbsDev > CURVE_SLOW_DEV)
+            {
+                int curvePower = motorSpeed - (curveAbsDev - CURVE_SLOW_DEV) * CURVE_SLOW_RATE_PERCENT / 100;
+                if ((int)encoder.getCnt() > CURVE_SLOW_ENC)
+                {
+                    curvePower -= ((int)encoder.getCnt() - CURVE_SLOW_ENC) * CURVE_SLOW_ENC_GAIN;
+                }
+                if (curvePower < CURVE_SLOW_MIN_POWER)
+                {
+                    curvePower = CURVE_SLOW_MIN_POWER;
+                }
+                if (curvePower < motorSpeed)
+                {
+                    motorSpeed = curvePower;
+                }
             }
         }
         motor(motorSpeed, motorSpeed);
