@@ -63,6 +63,9 @@
 // 52 の検出の行は変えない(クロスの検出に影響させないため。実車所見)
 #define LANE_ROW_DOWN 12
 
+// 片側ハーフライン(レーンチェンジ)を受け付ける |d23| の上限。HALFLINE_MAX_DEV(50)より厳しくする
+#define LANE_HALF_MAX_DEV 22
+
 // 右レーンチェンジの、ハーフライン読み飛ばしのあと(pattern 54)にハンドル 0 で直進する時間(ms)
 #define LANE_STRAIGHT_RIGHT_MS 15
 
@@ -208,6 +211,7 @@ void led_out(int led);
 unsigned char pushsw_get(void);
 void motor(int accele_l, int accele_r);
 bool lineBarClear(bool leftSide);
+bool lineShapeOK(bool leftSide);
 bool lineHalf(bool leftSide);
 void handle(int angle);
 int laneHoldPower(int basePower);
@@ -1363,7 +1367,10 @@ void intTimer(void)
             // 片側だけのハーフライン(レーンチェンジ)は、ラインを見失っていた直後は受け付けない。
             // 本物のレーンチェンジのハーフラインは、直前 500ms は中心線が見えていた(6件すべて)。
             // 左右同時(クロスライン)は、中心線が無いのが正常なので、この条件の対象外
-            if (lineHalf(false) && (lineflag_left || lineBlankMs < LINE_BLANK_MAX_MS || lineBarClear(false)))
+            // 片側だけのとき(左右同時=クロスは除く)は、偏差が小さいこと(lineShapeOK)も条件にする。
+            // カーブで右の線が太く写る(偏差 -27〜-45)のを、右ハーフラインと誤検出して
+            // レーンチェンジに入り、コースを外れた(ログ data0002@行 229)
+            if (lineHalf(false) && (lineflag_left || ((lineBlankMs < LINE_BLANK_MAX_MS || lineBarClear(false)) && lineShapeOK(false))))
             {
                 encoder.clear();
                 pattern = 51;
@@ -1380,7 +1387,7 @@ void intTimer(void)
                 // もう少し曲げたいため、右輪を少し逆転させる(-10)
                 laneCounterMotorPowerRight = -18; // -20 から(曲げすぎ感があるため。実車所見)。その前は -15 から(実車所見で -20 にする)。その前は -10 から(右レーンにまだ乗れないときがあるため。実車所見)
             }
-            if (lineHalf(true) && (lineflag_right || lineBlankMs < LINE_BLANK_MAX_MS || lineBarClear(true)))
+            if (lineHalf(true) && (lineflag_right || ((lineBlankMs < LINE_BLANK_MAX_MS || lineBarClear(true)) && lineShapeOK(true))))
             {
                 encoder.clear();
                 pattern = 51;
@@ -1851,6 +1858,15 @@ unsigned char pushsw_get(void)
 // ラインを見失った直後のガード(lineBlankMs)を素通りさせるために使う。見失った時間が長いと、本物の
 // 右ハーフラインが止められた(ログ data0088@行 665: 山 27、見失い時間の目安 360ms)
 //------------------------------------------------------------------//
+// 片側だけのハーフライン(レーンチェンジ)を、偏差が小さいときだけ受け付ける。
+// 本物の検出時の |d23| は 1〜16(ログ data0090〜0114 の 40 件)、カーブでの誤検出は 27〜45
+// (data0002@行 229: -27、data0112@行 1464: -45、data0113@行 29626: -38)。縦方向の形(18 以上の行の数)は、
+// 止まった車が本物の横線の上にいると5行になる(data0107@行 130)ため、判定に使わない
+bool lineShapeOK(bool leftSide)
+{
+    return abs(allDeviation[23]) <= LANE_HALF_MAX_DEV;
+}
+
 bool lineBarClear(bool leftSide)
 {
     int peak = 0;
