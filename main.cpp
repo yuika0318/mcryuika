@@ -108,14 +108,16 @@
 // 下り坂の減速(pattern 11)。エンコーダ値が DOWNHILL_ENC を超えると、超えたぶん × DOWNHILL_GAIN %
 // だけ出力を下げる(最小 DOWNHILL_MIN_POWER %)
 #define CROSS_STEER_GAIN 0.3 // クロス後(22, 23)の舵のゲイン(0.2 から)
-#define DOWNHILL_ENC 25 // 26 から(下りが速くなったため、もう少しブレーキをかける。実車所見)。その前は// 28 から(実車所見: 下りで少しブレーキをかける)。その前は 33 から(充電が多いと速すぎるため。実車所見)
-#define DOWNHILL_GAIN 6       // 4 から(下りが速くなったため。実車所見)
-#define DOWNHILL_MIN_POWER 48 // 56 から
+#define DOWNHILL_ENC 22 // 25 から(下り坂でブレーキ。実車所見)。その前は 26 から(下りが速くなったため、もう少しブレーキをかける。実車所見)。その前は// 28 から(実車所見: 下りで少しブレーキをかける)。その前は 33 から(充電が多いと速すぎるため。実車所見)
+#define DOWNHILL_GAIN 8       // 6 から(下り坂でブレーキ。実車所見)
+#define DOWNHILL_MIN_POWER 40 // 48 から
 
 // カーブの減速(pattern 11)。|allDeviation[23]| が CURVE_SLOW_DEV を超えると、超えたぶん ×
 // CURVE_SLOW_RATE_PERCENT % だけ出力を下げる(最小 CURVE_SLOW_MIN_POWER)。速度が CURVE_SLOW_ENC を超えて
 // いるときは、超えたぶん × CURVE_SLOW_ENC_GAIN をさらに下げる(昼前の版にカーブの速度を落とす分だけ足した。実車所見)
-#define STALL_BOOST_ENC 2          // エンコーダがこれ以下(止まっている)なら出力を 100 にする
+#define STALL_BOOST_POWER 85       // 止まっている間の出力(%)。100 から(再発進で急加速して速すぎるため。実車所見)
+#define SPEED_KD 3.0f              // 加速度(エンコーダの1フレームあたりの増加)1 あたり出力を下げる(%)
+#define STALL_BOOST_ENC 2         // エンコーダがこれ以下(止まっている)なら出力を 100 にする
 #define STALL_BOOST_MIN_COURSE 300 // スタート直後は対象外
 // 右レーンチェンジの旋回(pattern 55)の終わり: 進んだ距離 LANE_TURN_COUNT_RIGHT カウント以上(最短 LANE_TURN_MIN_MS、最長 LANE_TURN_MAX_MS)
 #define LANE_TURN_COUNT_RIGHT 90 // 115 から(電池を替えたら右レーンチェンジが曲がりすぎた。実車所見)。時間 100ms で進んだ距離の中央値は 111〜122
@@ -125,8 +127,8 @@
 //#define NORMAL_MAX_POWER_OLD 73  // 通常トレース(pattern 11)の出力の上限(%)。76 から(実車所見: 通常を少しだけ下げる)。その前は 70 から
 #define UPHILL_START_DEFICIT 3 // 4 から(上り坂の速度が遅いため、早めに上限を上げる。実車所見)。// 目標より速度がこれ以上落ちたら、上り坂とみなして上限を上げる
 #define UPHILL_GAIN 5          // 3 から。落ちたぶん × この値(%)だけ上限を上げる
-#define UPHILL_MAX_POWER 95    // 90 から。上り坂の出力の上限(%)
-#define SPEED_TARGET_ENC 25 // 27 から(電池を替えたら速すぎたため PI 制御で合わせる。完走したログ data0008/0009 の平均は 25〜26)。その前は 27 // 23 から// 23 から(新しい電池で遅いと感じたため。完走したログ data0008/0009 の平均 25〜26 より少し速く)。その前は 24 から(通常を少しだけ下げる。実車所見)。その前は 22 から(通常をもう少し上げる)。 // 通常トレースのエンコーダの目標(基本出力 82 のときの平均 22.5 が完走した ログ data0099)
+#define UPHILL_MAX_POWER 100 // 95 から(上り坂の速度をもっと上げる。実車所見)   // 90 から。上り坂の出力の上限(%)
+#define SPEED_TARGET_ENC 22 // 25 から(通常走行が速すぎてカーブ・クロスの検出がだめになるため下げる。実車所見)。その前は 27 から(電池を替えたら速すぎたため PI 制御で合わせる。完走したログ data0008/0009 の平均は 25〜26)。その前は 27 // 23 から// 23 から(新しい電池で遅いと感じたため。完走したログ data0008/0009 の平均 25〜26 より少し速く)。その前は 24 から(通常を少しだけ下げる。実車所見)。その前は 22 から(通常をもう少し上げる)。 // 通常トレースのエンコーダの目標(基本出力 82 のときの平均 22.5 が完走した ログ data0099)
 #define SPEED_BASE_POWER 72   // 速度制御の基本出力(%)。エンコーダの目標との差で、これに足し引きする
 #define SPEED_KI 0.004f       // 積分のゲイン(%/ms/エンコーダ 1)。差 5 で約 20%/秒
 #define SPEED_INT_MAX 35.0f   // 積分の上限(±%)
@@ -1460,7 +1462,15 @@ void intTimer(void)
             // 比例だけの補正では、電池が替わると目標との差が残る(新しい電池で速すぎた。実車所見)。
             // 差を積み分(speedIntegral)にためて、エンコーダが目標になるまで出力を調整する(PI 制御)
             float speedErrF = (float)SPEED_TARGET_ENC - (float)encoder.getCnt();
-            float speedFbF = SPEED_BASE_POWER + speedErrF * (speedErrF < 0 ? SPEED_FB_GAIN_FAST : SPEED_FB_GAIN) + speedIntegral;
+            // 微分(加速度)のブレーキ: 止まったあとの再発進で、出力が高いまま加速して目標を大きく超える
+            // (出力 95% でエンコーダが 0 から 29 まで 4〜5 フレームで上がる。ログ data0017)のを、加速しているぶん
+            // × SPEED_KD だけ出力を下げて抑える。減速しているとき(負の加速度)は出力を上げない
+            float speedAccel = (float)encoderAcceleration;
+            if (speedAccel < 0)
+            {
+                speedAccel = 0;
+            }
+            float speedFbF = SPEED_BASE_POWER + speedErrF * (speedErrF < 0 ? SPEED_FB_GAIN_FAST : SPEED_FB_GAIN) + speedIntegral - speedAccel * SPEED_KD;
             int speedFb = (int)speedFbF;
             if (speedFb > MAX_MOTOR_POWER)
             {
@@ -1517,7 +1527,7 @@ void intTimer(void)
         // ログ data0062〜0082)ため、止まっている間だけ 100 にする。スタート直後は対象外
         if ((int)encoder.getCnt() <= STALL_BOOST_ENC && encoder.getCourseCount() >= STALL_BOOST_MIN_COURSE)
         {
-            motorSpeed = MAX_MOTOR_POWER;
+            motorSpeed = STALL_BOOST_POWER; // 100 だと再発進で急加速して目標を大きく超えるため 85
         }
         // 通常トレースの出力の上限(実車所見: 速度が出すぎる。100% まで上げない)。止まっている間の引き上げと
         // 速度の補正の上げ幅も、この上限までにする
