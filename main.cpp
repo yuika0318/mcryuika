@@ -45,7 +45,9 @@
 // 完走ログ(data0007)の合計は約 33,800(エンコーダ値は端数切り捨てのため実際は 35,000 前後)で、
 // 最後のクランクの約 800 カウント後が終点。その手前の 34,000 とする
 // ※推定値。ログの course 列(実測)を見て調整する
-#define COURSE_END_COUNT 34000
+// ログの自動終了の距離。34000 だと、最後の右レーンチェンジの途中(走行距離 34253)で止まってしまった
+// (ログ data0007)ため、45000 に延ばした(ボタンで止めるまでログを取る目安)
+#define COURSE_END_COUNT 45000
 
 // ライン検出の明るさ閾値の下限(pattern 5 以降)。暗い画像での誤検知を防ぐ
 // 根拠: ログ data0011 で、最大輝度が 200 未満なのにフラグが立った47行のうち44行は、左クランク後の
@@ -84,8 +86,12 @@
 
 // 右クランク(pattern 41)の継続時間(ms)
 #define CRANK_RIGHT_MS 410
-#define CRANK_RIGHT_MIN_MS 200   // 線が正面に見えても、これ未満では終わらない
-#define CRANK_RIGHT_END_DEV 12   // 新しい線がこの偏差以内に見えたら(2 回続けて)旋回を終える
+// 線が正面に見えても、これ未満では終わらない。200 だと、新しい線が見えた最初のフレーム(283ms)で終わって
+// 曲がり足りず、外に落ちた(ログ data0006: 出口の偏差が -49, -40)。410ms で終わった data0007 は +8〜+30 と
+// 少し曲がりすぎ。その間の 340ms を最短にする
+#define CRANK_RIGHT_MIN_MS 340
+#define CRANK_RIGHT_END_DEV 12   // 新しい線がこの偏差以内に見え続けたら旋回を終える
+#define CRANK_RIGHT_END_HOLD_MS 40 // 線が見え続ける時間(ms。約2フレーム)
 #define LINE_BLANK_CAP_MS 600
 
 // レーンチェンジ中の速度維持(pattern 52, 53)。上りなどで速度が落ちて止まると、旋回しても
@@ -107,7 +113,7 @@
 #define STALL_BOOST_ENC 2          // エンコーダがこれ以下(止まっている)なら出力を 100 にする
 #define STALL_BOOST_MIN_COURSE 300 // スタート直後は対象外
 // 右レーンチェンジの旋回(pattern 55)の終わり: 進んだ距離 LANE_TURN_COUNT_RIGHT カウント以上(最短 LANE_TURN_MIN_MS、最長 LANE_TURN_MAX_MS)
-#define LANE_TURN_COUNT_RIGHT 115 // 時間 100ms で進んだ距離の中央値(111〜122)
+#define LANE_TURN_COUNT_RIGHT 90 // 115 から(電池を替えたら右レーンチェンジが曲がりすぎた。実車所見)。時間 100ms で進んだ距離の中央値は 111〜122
 #define LANE_TURN_MIN_MS 60
 #define LANE_TURN_MAX_MS 250
 #define NORMAL_MAX_POWER 73   // 通常トレース(pattern 11)の出力の上限(%)。76 から(実車所見: 通常を少しだけ下げる)。その前は 70 から
@@ -1640,7 +1646,7 @@ void intTimer(void)
         {
             crankRightEndFrames = 0;
         }
-        if (cnt1>= crankRightMs || crankRightEndFrames >= 2) // 410 は 380 から延長(出口で偏差が負のまま約300ms残るため)
+        if (cnt1>= crankRightMs || crankRightEndFrames >= CRANK_RIGHT_END_HOLD_MS) // 410 は 380 から延長(出口で偏差が負のまま約300ms残るため)
         {
             crankRightEndFrames = 0;
            // while(1) motor(0, 0);
