@@ -89,13 +89,13 @@
 #define CRANK_LEFT_MIN_MS 330
 #define CRANK_LEFT_END_DEV 12
 // 右クランク(pattern 41)の継続時間(ms)
-#define CRANK_RIGHT_MS 450 // 410 から。2 周目の右クランクが曲がり足りず落ちた(出口の偏差 -63。data0016@行 1860)ため最長を延ばす。電池が強く旋回が速いときは、線が見えた時点(最短 340ms)で終わる
+#define CRANK_RIGHT_MS 410
 // 線が正面に見えても、これ未満では終わらない。200 だと、新しい線が見えた最初のフレーム(283ms)で終わって
 // 曲がり足りず、外に落ちた(ログ data0006: 出口の偏差が -49, -40)。410ms で終わった data0007 は +8〜+30 と
 // 少し曲がりすぎ。その間の 340ms を最短にする
-#define CRANK_RIGHT_MIN_MS 340
-#define CRANK_RIGHT_END_DEV 12   // 新しい線がこの偏差以内に見え続けたら旋回を終える
-#define CRANK_RIGHT_END_HOLD_MS 40 // 線が見え続ける時間(ms。約2フレーム)
+#define CRANK_RIGHT_MIN_MS 300 // 340 から(417ms の時間切れで終わると、出口の偏差が +21〜+59 と曲がりすぎた。ログ data0016/0021/0024/0025)
+#define CRANK_RIGHT_END_DEV 28 // 12 から(新しい線は -22〜-56 まで見えて 0 に近づくが、12 以内になる前に時間切れになっていた)。  // 新しい線がこの偏差以内に見え続けたら旋回を終える
+#define CRANK_RIGHT_END_HOLD_MS 30// 線が見え続ける時間(ms。約2フレーム)
 #define LINE_BLANK_CAP_MS 600
 
 // レーンチェンジ中の速度維持(pattern 52, 53)。上りなどで速度が落ちて止まると、旋回しても
@@ -108,43 +108,34 @@
 // 下り坂の減速(pattern 11)。エンコーダ値が DOWNHILL_ENC を超えると、超えたぶん × DOWNHILL_GAIN %
 // だけ出力を下げる(最小 DOWNHILL_MIN_POWER %)
 #define CROSS_STEER_GAIN 0.3 // クロス後(22, 23)の舵のゲイン(0.2 から)
-// 通常トレース(pattern 11)の出力を、昼前の版(39c0f6c)と同じ「固定の基本出力 + 下り坂の減速だけ」にする(1)。
-// 昼前の版が一番良かった(実車所見)。速度制御(PI)・上り坂の上限・出力の上限は、0 にすると有効になる。
-// 昼前の版は基本出力 88、下り坂 33/2/70。そこから速度を少し下げて、基本出力 82、下り坂 30/2/70 にする
-#define NOON_NORMAL_TRACE 1
-#if NOON_NORMAL_TRACE
-#define DOWNHILL_ENC 30
-#define DOWNHILL_GAIN 2
-#define DOWNHILL_MIN_POWER 70
-#else
-#define DOWNHILL_ENC 22// 25 から(下り坂でブレーキ。実車所見)。その前は 26 から(下りが速くなったため、もう少しブレーキをかける。実車所見)。その前は// 28 から(実車所見: 下りで少しブレーキをかける)。その前は 33 から(充電が多いと速すぎるため。実車所見)
-#define DOWNHILL_GAIN 8       // 6 から(下り坂でブレーキ。実車所見)
-#define DOWNHILL_MIN_POWER 52 // 40 から(ブレーキが強すぎて速度が急に落ちるため。下り坂のブレーキは残す)。その前は 48 から
-#endif
+#define DOWNHILL_ENC 25 // 26 から(下りが速くなったため、もう少しブレーキをかける。実車所見)。その前は// 28 から(実車所見: 下りで少しブレーキをかける)。その前は 33 から(充電が多いと速すぎるため。実車所見)
+#define DOWNHILL_GAIN 6       // 4 から(下りが速くなったため。実車所見)
+#define DOWNHILL_MIN_POWER 48 // 56 から
 
 // カーブの減速(pattern 11)。|allDeviation[23]| が CURVE_SLOW_DEV を超えると、超えたぶん ×
 // CURVE_SLOW_RATE_PERCENT % だけ出力を下げる(最小 CURVE_SLOW_MIN_POWER)。速度が CURVE_SLOW_ENC を超えて
 // いるときは、超えたぶん × CURVE_SLOW_ENC_GAIN をさらに下げる(昼前の版にカーブの速度を落とす分だけ足した。実車所見)
-#define STALL_BOOST_POWER 100      // 止まっている間の出力(%)。85 では動き出せず、出力 85 でエンコーダ 0 が 10 フレーム以上続いた(ログ data0018〜0020)ため、100 に戻す。急加速は微分(SPEED_KD)で抑える
-#define SPEED_KD 3.0f              // 加速度(エンコーダの1フレームあたりの増加)1 あたり出力を下げる(%)
-#define STALL_BOOST_ENC 2         // エンコーダがこれ以下(止まっている)なら出力を 100 にする
+#define STALL_BOOST_ENC 2          // エンコーダがこれ以下(止まっている)なら出力を 100 にする
 #define STALL_BOOST_MIN_COURSE 300 // スタート直後は対象外
 // 右レーンチェンジの旋回(pattern 55)の終わり: 進んだ距離 LANE_TURN_COUNT_RIGHT カウント以上(最短 LANE_TURN_MIN_MS、最長 LANE_TURN_MAX_MS)
 #define LANE_TURN_COUNT_RIGHT 90 // 115 から(電池を替えたら右レーンチェンジが曲がりすぎた。実車所見)。時間 100ms で進んだ距離の中央値は 111〜122
 #define LANE_TURN_MIN_MS 60
 #define LANE_TURN_MAX_MS 250
-#define NORMAL_MAX_POWER 82 // 85 から(出力の振れ幅を狭める。上り坂は下の UPHILL で上限が上がる)。その前は 78 から(PI 制御で電池が弱いときに出力を上げる余地を作る。速すぎるときは積分が下げる)。その前は 78// 73 から(新しい電池で速度が遅いと感じたため。実車所見)。その前は 76 から 73 に下げた。
+#define LANE_TURN_MOVED_MIN 40       // 時間切れで終わるのに必要な、旋回中に進んだ距離(カウント)
+#define LANE_TURN_MAX_STALL_MS 700   // 止まったままのときの最長
+#define LANE_TURN_STALL_MS 80        // 旋回に入って止まったまま、これだけたったら左モータを 100% にする
+#define NORMAL_MAX_POWER 85 // 78 から(PI 制御で電池が弱いときに出力を上げる余地を作る。速すぎるときは積分が下げる)。その前は 78// 73 から(新しい電池で速度が遅いと感じたため。実車所見)。その前は 76 から 73 に下げた。
 //#define NORMAL_MAX_POWER_OLD 73  // 通常トレース(pattern 11)の出力の上限(%)。76 から(実車所見: 通常を少しだけ下げる)。その前は 70 から
 #define UPHILL_START_DEFICIT 3 // 4 から(上り坂の速度が遅いため、早めに上限を上げる。実車所見)。// 目標より速度がこれ以上落ちたら、上り坂とみなして上限を上げる
 #define UPHILL_GAIN 5          // 3 から。落ちたぶん × この値(%)だけ上限を上げる
-#define UPHILL_MAX_POWER 100 // 95 から(上り坂の速度をもっと上げる。実車所見)   // 90 から。上り坂の出力の上限(%)
-#define SPEED_TARGET_ENC 21 // 22 から(遅い 14 前後と速い 28 前後の間。実車所見)。その前は 25 から(通常走行が速すぎてカーブ・クロスの検出がだめになるため下げる。実車所見)。その前は 27 から(電池を替えたら速すぎたため PI 制御で合わせる。完走したログ data0008/0009 の平均は 25〜26)。その前は 27 // 23 から// 23 から(新しい電池で遅いと感じたため。完走したログ data0008/0009 の平均 25〜26 より少し速く)。その前は 24 から(通常を少しだけ下げる。実車所見)。その前は 22 から(通常をもう少し上げる)。 // 通常トレースのエンコーダの目標(基本出力 82 のときの平均 22.5 が完走した ログ data0099)
+#define UPHILL_MAX_POWER 95    // 90 から。上り坂の出力の上限(%)
+#define SPEED_TARGET_ENC 25 // 27 から(電池を替えたら速すぎたため PI 制御で合わせる。完走したログ data0008/0009 の平均は 25〜26)。その前は 27 // 23 から// 23 から(新しい電池で遅いと感じたため。完走したログ data0008/0009 の平均 25〜26 より少し速く)。その前は 24 から(通常を少しだけ下げる。実車所見)。その前は 22 から(通常をもう少し上げる)。 // 通常トレースのエンコーダの目標(基本出力 82 のときの平均 22.5 が完走した ログ data0099)
 #define SPEED_BASE_POWER 72   // 速度制御の基本出力(%)。エンコーダの目標との差で、これに足し引きする
 #define SPEED_KI 0.004f       // 積分のゲイン(%/ms/エンコーダ 1)。差 5 で約 20%/秒
 #define SPEED_INT_MAX 35.0f   // 積分の上限(±%)
 #define SPEED_FB_GAIN 2       // 目標との差 1 あたりの出力の補正(%)
 #define SPEED_FB_GAIN_FAST 2 // 3 から戻す(目標を超えたぶんの補正が強く、速度が目標より上がりにくかった)。 // 目標より速いときの補正(%/エンコーダ 1)。電池を替えて速くなったときに出力を下げる
-#define SPEED_FB_MIN_POWER 58 // 補正で下げる下限。45 から(遅いときと速いときの間くらいの速度にそろえる。出力が 40〜100% で振れて、速度が 0〜33 を行き来した。ログ data0018〜0020)。その前は 60 から。(電圧が高いと 60% でも速すぎるため)
+#define SPEED_FB_MIN_POWER 45 // 補正で下げる下限。60 から(電圧が高いと 60% でも速すぎるため)
 #define CURVE_SLOW_DEV 25
 #define CURVE_SLOW_RATE_PERCENT 40
 #define CURVE_SLOW_MIN_POWER 64
@@ -1463,7 +1454,6 @@ void intTimer(void)
                 motorSpeed = DOWNHILL_MIN_POWER;
             }
         }
-#if !NOON_NORMAL_TRACE
         // 充電の状態(電池の電圧)で同じ出力でも速度が大きく変わる(ログ data0099 と data0100 は同じプログラムで、
         // エンコーダ平均 22.5 と 12.6)。動いているときは、エンコーダが目標 SPEED_TARGET_ENC になるように、
         // 出力を基本出力から (目標 - 実測) × SPEED_FB_GAIN だけ補正する(電池が弱くて遅ければ上げ、強くて速ければ下げる)
@@ -1473,15 +1463,7 @@ void intTimer(void)
             // 比例だけの補正では、電池が替わると目標との差が残る(新しい電池で速すぎた。実車所見)。
             // 差を積み分(speedIntegral)にためて、エンコーダが目標になるまで出力を調整する(PI 制御)
             float speedErrF = (float)SPEED_TARGET_ENC - (float)encoder.getCnt();
-            // 微分(加速度)のブレーキ: 止まったあとの再発進で、出力が高いまま加速して目標を大きく超える
-            // (出力 95% でエンコーダが 0 から 29 まで 4〜5 フレームで上がる。ログ data0017)のを、加速しているぶん
-            // × SPEED_KD だけ出力を下げて抑える。減速しているとき(負の加速度)は出力を上げない
-            float speedAccel = (float)encoderAcceleration;
-            if (speedAccel < 0)
-            {
-                speedAccel = 0;
-            }
-            float speedFbF = SPEED_BASE_POWER + speedErrF * (speedErrF < 0 ? SPEED_FB_GAIN_FAST : SPEED_FB_GAIN) + speedIntegral - speedAccel * SPEED_KD;
+            float speedFbF = SPEED_BASE_POWER + speedErrF * (speedErrF < 0 ? SPEED_FB_GAIN_FAST : SPEED_FB_GAIN) + speedIntegral;
             int speedFb = (int)speedFbF;
             if (speedFb > MAX_MOTOR_POWER)
             {
@@ -1513,7 +1495,6 @@ void intTimer(void)
                 motorSpeed = speedFb; // 下り坂の減速より強いときだけ
             }
         }
-#endif
         {
             int curveAbsDev = abs(allDeviation[23]);
             if (curveAbsDev > CURVE_SLOW_DEV)
@@ -1539,9 +1520,8 @@ void intTimer(void)
         // ログ data0062〜0082)ため、止まっている間だけ 100 にする。スタート直後は対象外
         if ((int)encoder.getCnt() <= STALL_BOOST_ENC && encoder.getCourseCount() >= STALL_BOOST_MIN_COURSE)
         {
-            motorSpeed = STALL_BOOST_POWER; // 100 だと再発進で急加速して目標を大きく超えるため 85
+            motorSpeed = MAX_MOTOR_POWER;
         }
-#if !NOON_NORMAL_TRACE
         // 通常トレースの出力の上限(実車所見: 速度が出すぎる。100% まで上げない)。止まっている間の引き上げと
         // 速度の補正の上げ幅も、この上限までにする
         // 坂を上って速度が目標より UPHILL_START_DEFICIT 以上落ちたときは、落ちたぶん × UPHILL_GAIN だけ上限を上げる
@@ -1562,7 +1542,6 @@ void intTimer(void)
                 motorSpeed = maxPower;
             }
         }
-#endif
         motor(motorSpeed, motorSpeed);
         // ゲイン: 0.28 だとカーブで大きくずれ(|d23|>40 が17%)、0.35 だと蛇行が増えた(舵の符号反転が
         // 0.3回/秒 から 0.5〜1.4回/秒、ログ data0001〜0006)。中間の 0.31 にしたが、実車でまだ
@@ -1823,7 +1802,16 @@ void intTimer(void)
     case 55:
 
         handle(laneHandleVal);
-        motor(laneMotorPowerLeft, laneCounterMotorPowerRight);
+        // 右レーンチェンジで車が止まったまま旋回に入ると、旋回しないまま終わる(エンコーダ 0 のまま 250ms で終了、
+        // 進んだ距離 0。ログ data0021@行 584)。止まっている間は左モータを 100% にして動かす
+        if (laneHandleVal < 0 && cnt1 >= LANE_TURN_STALL_MS && (int)encoder.getCnt() <= 1)
+        {
+            motor(MAX_MOTOR_POWER, laneCounterMotorPowerRight);
+        }
+        else
+        {
+            motor(laneMotorPowerLeft, laneCounterMotorPowerRight);
+        }
         // 右レーンチェンジ(舵が負)は、時間(laneDistance)ではなく進んだ距離で旋回の終わりを決める。
         // 時間だと、旋回中に進む距離が 51〜163 カウントとばらつき(車が止まっていたり速かったりする)、
         // 旋回後に線が戻る位置が偏差 -61〜+58 と大きくばらついた(ログ data0090〜0104)。
@@ -1831,7 +1819,12 @@ void intTimer(void)
         laneTurnDone = false;
         if (laneHandleVal < 0)
         {
-            laneTurnDone = (cnt1 >= LANE_TURN_MIN_MS && encoder.getCourseCount() - laneTurnStartCount >= LANE_TURN_COUNT_RIGHT) || cnt1 > LANE_TURN_MAX_MS;
+            // 時間切れ(LANE_TURN_MAX_MS)は、ある程度進んでから(LANE_TURN_MOVED_MIN カウント)だけにする。
+            // 止まったままなら、動いて距離に達するまで(最長 LANE_TURN_MAX_STALL_MS)待つ
+            int laneTurnMoved = encoder.getCourseCount() - laneTurnStartCount;
+            laneTurnDone = (cnt1 >= LANE_TURN_MIN_MS && laneTurnMoved >= LANE_TURN_COUNT_RIGHT)
+                           || (cnt1 > LANE_TURN_MAX_MS && laneTurnMoved >= LANE_TURN_MOVED_MIN)
+                           || cnt1 > LANE_TURN_MAX_STALL_MS;
         }
         else
         {
