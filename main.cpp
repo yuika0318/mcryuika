@@ -133,7 +133,7 @@
 #define UPHILL_START_DEFICIT 3 // 4 から(上り坂の速度が遅いため、早めに上限を上げる。実車所見)。// 目標より速度がこれ以上落ちたら、上り坂とみなして上限を上げる
 #define UPHILL_GAIN 5          // 3 から。落ちたぶん × この値(%)だけ上限を上げる
 #define UPHILL_MAX_POWER 95    // 90 から。上り坂の出力の上限(%)
-#define SPEED_TARGET_ENC 22 // 25 から(すこし遅くする。実車所見)。その前は 27 から(電池を替えたら速すぎたため PI 制御で合わせる。完走したログ data0008/0009 の平均は 25〜26)。その前は 27 // 23 から// 23 から(新しい電池で遅いと感じたため。完走したログ data0008/0009 の平均 25〜26 より少し速く)。その前は 24 から(通常を少しだけ下げる。実車所見)。その前は 22 から(通常をもう少し上げる)。 // 通常トレースのエンコーダの目標(基本出力 82 のときの平均 22.5 が完走した ログ data0099)
+#define SPEED_TARGET_ENC 24 // 22 から(速度が遅いため少し上げる。実車所見)。その前は 25 から(すこし遅くする。実車所見)。その前は 27 から(電池を替えたら速すぎたため PI 制御で合わせる。完走したログ data0008/0009 の平均は 25〜26)。その前は 27 // 23 から// 23 から(新しい電池で遅いと感じたため。完走したログ data0008/0009 の平均 25〜26 より少し速く)。その前は 24 から(通常を少しだけ下げる。実車所見)。その前は 22 から(通常をもう少し上げる)。 // 通常トレースのエンコーダの目標(基本出力 82 のときの平均 22.5 が完走した ログ data0099)
 #define SPEED_BASE_POWER 72   // 速度制御の基本出力(%)。エンコーダの目標との差で、これに足し引きする
 #define SPEED_KI 0.004f       // 積分のゲイン(%/ms/エンコーダ 1)。差 5 で約 20%/秒
 #define SPEED_INT_MAX 35.0f   // 積分の上限(±%)
@@ -1761,7 +1761,9 @@ void intTimer(void)
         // ハーフラインを読み飛ばす
 
         motor(laneHoldPower(40), laneHoldPower(40));
-        myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * 0.32; // 偏差の行も下げる(28 から)
+        // 偏差の行は 28 に戻す(40 だと、カーブでは手前の行の偏差が小さく、舵が足りずに線から離れていった。
+        // ログ data0027@行 870〜889: d23 が -13 から -49 まで増えた)。検出の行・中心線の行は手前のまま
+        myHandleVal = allDeviation[28] * 0.32;
         handle(myHandleVal);
         if (cnt1 >= lineSkipDistance && !lineflag_left && !lineflag_right)
         {
@@ -1803,7 +1805,7 @@ void intTimer(void)
     case 53:
         // ハーフライン後のトレース、レーンチェンジ
 
-        if(cnt1>1800)
+        if(cnt1>3000) // 1800 から(復帰を 3 秒にする。実車所見)
         {
             pattern =11;
             cnt1=0;
@@ -1819,7 +1821,7 @@ void intTimer(void)
             break;
         }
         motor(laneHoldPower(60), laneHoldPower(60));
-        myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * 0.2; // 偏差の行も下げる(28 から)
+        myHandleVal = allDeviation[28] * 0.2;
         handle(myHandleVal);
         
         break;
@@ -1994,7 +1996,30 @@ unsigned char pushsw_get(void)
 // 止まった車が本物の横線の上にいると5行になる(data0107@行 130)ため、判定に使わない
 bool lineShapeOK(bool leftSide)
 {
-    return abs(allDeviation[23]) <= LANE_HALF_MAX_DEV;
+    if (abs(allDeviation[23]) > LANE_HALF_MAX_DEV)
+    {
+        return false;
+    }
+    // 走っているとき(エンコーダ 10 以上)は、18 以上の行が 4 行以上ある太い線(カーブ・坂下から戻ったところ)を
+    // ハーフラインとしない(ログ data0027@行 870: 5/16/24/23/20/19 を右ハーフラインと誤検出)。
+    // 止まった車が本物の横線の上にいるとき(エンコーダ 0〜4)は、太く見えても受け付ける(data0107@行 130)
+    if ((int)encoder.getCnt() >= 10)
+    {
+        int highRows = 0;
+        for (int i = 0; i < LINE_DBG_ROWS; i++)
+        {
+            int v = leftSide ? lineDbgRowLeft[i] : lineDbgRowRight[i];
+            if (v >= 18)
+            {
+                highRows++;
+            }
+        }
+        if (highRows >= 4)
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool lineBarClear(bool leftSide)
