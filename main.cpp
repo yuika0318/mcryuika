@@ -58,6 +58,21 @@
 
 // 片側ハーフラインを受け付けない lineBlankMs の下限(ms)と上限(ms)。本物は 0 だった
 #define LINE_BLANK_MAX_MS 100
+
+// 片側ハーフラインの「孤立した山」による検出(lineHalf)。検出の行(24〜27)の合算が基準の 26 に届かなくても、
+// 縦方向 6 行のうち手前の行を除く 5 行のどれかが SHARP_PEAK 以上で、両隣の行より SHARP_DIFF 以上高ければ横線と見なす
+// (ログ data0089@行 917〜924: 右ハーフラインが 23〜25 止まりで見逃された。隣の行は 7〜14)
+#define SHARP_PEAK 23
+#define SHARP_DIFF 8
+#define SHARP_MAX_DEV 15 // 孤立した山を使う |d23| の上限(本物の検出時は 1〜5)
+#define SHARP_DIM_MAX 213 // 最大輝度がこれ未満のフレームでは使わない
+
+// 右クランク(pattern 41)の継続時間。入口が速いほど出口で曲がりすぎる(ログ data0060〜0089:
+// 出口の偏差の最大は、入口のエンコーダ 15 以下で +8〜+21、23 で +36、29 で +57)ため、速いぶん短くする
+#define CRANK_RIGHT_MS 410
+#define CRANK_FAST_ENC 16
+#define CRANK_FAST_GAIN 5
+#define CRANK_RIGHT_MIN_MS 320
 #define LINE_BLANK_CAP_MS 600
 
 // レーンチェンジ中の速度維持(pattern 52, 53)。上りなどで速度が落ちて止まると、旋回しても
@@ -174,6 +189,7 @@ void led_out(int led);
 unsigned char pushsw_get(void);
 void motor(int accele_l, int accele_r);
 bool lineBarClear(bool leftSide);
+bool lineHalf(bool leftSide);
 void handle(int angle);
 int laneHoldPower(int basePower);
 unsigned char dipsw_get(void);
@@ -334,6 +350,7 @@ volatile unsigned char lineDbgRowLeft[LINE_DBG_ROWS];
 volatile unsigned char lineDbgRowRight[LINE_DBG_ROWS];
 // ライン(中心線を含む白)を見失っていた時間の目安。見失い中の片側ハーフライン検出を無視するのに使う
 volatile int lineBlankMs;
+volatile int crankRightMs = CRANK_RIGHT_MS; // 右クランク(41)の継続時間(入口の速度で変える)
 volatile int crankScoreLeft;  // pattern 23 の間に見えた左側の線の最大画素数(クランクの向きの判定用)
 volatile int crankScoreRight; // 同、右側
 volatile unsigned char lineDbgImage[LINE_DBG_IMAGE_N];
@@ -1308,7 +1325,7 @@ void intTimer(void)
             // 片側だけのハーフライン(レーンチェンジ)は、ラインを見失っていた直後は受け付けない。
             // 本物のレーンチェンジのハーフラインは、直前 500ms は中心線が見えていた(6件すべて)。
             // 左右同時(クロスライン)は、中心線が無いのが正常なので、この条件の対象外
-            if (lineflag_right && (lineflag_left || lineBlankMs < LINE_BLANK_MAX_MS || lineBarClear(false)))
+            if (lineHalf(false) && (lineflag_left || lineBlankMs < LINE_BLANK_MAX_MS || lineBarClear(false)))
             {
                 encoder.clear();
                 pattern = 51;
@@ -1325,7 +1342,7 @@ void intTimer(void)
                 // もう少し曲げたいため、右輪を少し逆転させる(-10)
                 laneCounterMotorPowerRight = -10;
             }
-            if (lineflag_left && (lineflag_right || lineBlankMs < LINE_BLANK_MAX_MS || lineBarClear(true)))
+            if (lineHalf(true) && (lineflag_right || lineBlankMs < LINE_BLANK_MAX_MS || lineBarClear(true)))
             {
                 encoder.clear();
                 pattern = 51;
@@ -1475,6 +1492,15 @@ void intTimer(void)
             handle(-24);
             motor(100, -100);
             pattern = 41;
+            crankRightMs = CRANK_RIGHT_MS;
+            if ((int)encoder.getCnt() > CRANK_FAST_ENC)
+            {
+                crankRightMs = CRANK_RIGHT_MS - ((int)encoder.getCnt() - CRANK_FAST_ENC) * CRANK_FAST_GAIN;
+                if (crankRightMs < CRANK_RIGHT_MIN_MS)
+                {
+                    crankRightMs = CRANK_RIGHT_MIN_MS;
+                }
+            }
             encoder.clear();
             break;
         }
@@ -1512,7 +1538,7 @@ void intTimer(void)
     case 41:
         // 右クランククリア処理　安定するまで少し待つ
         led_m(100, 0, 1, 1);
-        if (cnt1>= 410) // 380 から延長(出口で偏差が負のまま約300ms残るため)
+        if (cnt1>= crankRightMs) // 410 は 380 から延長(出口で偏差が負のまま約300ms残るため)。入口が速いときは短くする
         {
            // while(1) motor(0, 0);
             encoder.clear();
@@ -1759,6 +1785,63 @@ bool lineBarClear(bool leftSide)
         isolated = isolated && (peak - above >= 8);
     }
     return isolated;
+}
+
+//------------------------------------------------------------------//
+// lineHalf Function
+// 片側のハーフラインが見えているか。検出の行の判定(lineflag)に加えて、縦方向で 1 行だけ突き出た横線
+// (孤立した山)も含める。反対側にも線がある(クロスライン)ときや、偏差が大きいとき(カーブ)、暗いフレーム、
+// 画面全体が白いフレーム(全幅の行が 3 行以上)は、孤立した山を使わない
+//------------------------------------------------------------------//
+bool lineHalf(bool leftSide)
+{
+    if (leftSide ? lineflag_left : lineflag_right)
+    {
+        return true;
+    }
+    if (abs(allDeviation[23]) > SHARP_MAX_DEV || lineDbgMax < SHARP_DIM_MAX || (leftSide ? lineflag_right : lineflag_left))
+    {
+        return false;
+    }
+    int full = 0;
+    int oppositePeak = 0;
+    for (int i = 0; i < LINE_DBG_ROWS; i++)
+    {
+        int v = leftSide ? lineDbgRowLeft[i] : lineDbgRowRight[i];
+        int o = leftSide ? lineDbgRowRight[i] : lineDbgRowLeft[i];
+        if (v >= 27)
+        {
+            full++;
+        }
+        if (o > oppositePeak)
+        {
+            oppositePeak = o;
+        }
+    }
+    if (full > 2 || oppositePeak >= 20)
+    {
+        return false;
+    }
+    // 一番手前の行(添え字 5)は除く。斜めの線・カーブの線は手前の行ほど画素が増え、そこだけ山に見える
+    for (int i = 0; i < LINE_DBG_ROWS - 1; i++)
+    {
+        int v = leftSide ? lineDbgRowLeft[i] : lineDbgRowRight[i];
+        if (v < SHARP_PEAK)
+        {
+            continue;
+        }
+        bool sharp = true;
+        if (i > 0)
+        {
+            sharp = sharp && (v - (leftSide ? lineDbgRowLeft[i - 1] : lineDbgRowRight[i - 1]) >= SHARP_DIFF);
+        }
+        sharp = sharp && (v - (leftSide ? lineDbgRowLeft[i + 1] : lineDbgRowRight[i + 1]) >= SHARP_DIFF);
+        if (sharp)
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 void motor(int accele_l, int accele_r)
