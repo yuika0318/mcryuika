@@ -63,6 +63,9 @@
 // 52 の検出の行は変えない(クロスの検出に影響させないため。実車所見)
 #define LANE_ROW_DOWN 12
 
+// 右レーンチェンジの、ハーフライン読み飛ばしのあと(pattern 54)にハンドル 0 で直進する時間(ms)
+#define LANE_STRAIGHT_RIGHT_MS 15
+
 // クロスライン後(pattern 22, 23)に、車がほぼ止まっていたら出力を上げて動かす
 #define CRANK_STALL_MS 150
 #define CRANK_STALL_POWER 85
@@ -1705,7 +1708,9 @@ void intTimer(void)
 
         motor(laneStraightMotorPower, laneStraightMotorPower);
        //while(1) motor(0, 0);
-        if (cnt1 >= 35) // 55 から短縮(左右とも曲がり始めを早める。実車所見)
+        // 右レーンチェンジ(舵が負)だけ、ハンドル 0 で直進する時間を 35ms から LANE_STRAIGHT_RIGHT_MS に短くする
+        // (実車所見: 右レーンチェンジがあまり変わらない。旋回の開始を早める)。左は従来どおり 35ms
+        if (cnt1 >= (laneHandleVal < 0 ? LANE_STRAIGHT_RIGHT_MS : 35)) // 55 から短縮(左右とも曲がり始めを早める。実車所見)
         {
 
             pattern = 55;
