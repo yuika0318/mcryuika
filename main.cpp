@@ -173,6 +173,7 @@ int check_leftline(void);
 void led_out(int led);
 unsigned char pushsw_get(void);
 void motor(int accele_l, int accele_r);
+bool lineBarClear(bool leftSide);
 void handle(int angle);
 int laneHoldPower(int basePower);
 unsigned char dipsw_get(void);
@@ -1307,7 +1308,7 @@ void intTimer(void)
             // 片側だけのハーフライン(レーンチェンジ)は、ラインを見失っていた直後は受け付けない。
             // 本物のレーンチェンジのハーフラインは、直前 500ms は中心線が見えていた(6件すべて)。
             // 左右同時(クロスライン)は、中心線が無いのが正常なので、この条件の対象外
-            if (lineflag_right && (lineflag_left || lineBlankMs < LINE_BLANK_MAX_MS))
+            if (lineflag_right && (lineflag_left || lineBlankMs < LINE_BLANK_MAX_MS || lineBarClear(false)))
             {
                 encoder.clear();
                 pattern = 51;
@@ -1324,7 +1325,7 @@ void intTimer(void)
                 // もう少し曲げたいため、右輪を少し逆転させる(-10)
                 laneCounterMotorPowerRight = -10;
             }
-            if (lineflag_left && (lineflag_right || lineBlankMs < LINE_BLANK_MAX_MS))
+            if (lineflag_left && (lineflag_right || lineBlankMs < LINE_BLANK_MAX_MS || lineBarClear(true)))
             {
                 encoder.clear();
                 pattern = 51;
@@ -1339,7 +1340,7 @@ void intTimer(void)
         }
         
         motorTarget = 65; // エンコーダー目標値
-        motorAcsel = 88;  // アクセル値(80 から戻した。80 にするとエンコーダ平均が 25 から 19.5 に下がり、停止が 0.6〜1.0 回/秒から 1.6 回/秒、偏差の標準偏差が 16 から 20 に増えた。ログ data0083〜0086)。速すぎる分は下り坂の減速(28/3/64)で抑える。その前は 82 から上げた。実車所見「スピードをもう少し上げてよい」)
+        motorAcsel = 82;  // アクセル値(88 から。ふらつきは治ったが速くてクロスとハーフラインの検出を外すため。実車所見)。その前は 80 から戻した。80 にするとエンコーダ平均が 25 から 19.5 に下がり、停止が 0.6〜1.0 回/秒から 1.6 回/秒、偏差の標準偏差が 16 から 20 に増えた。ログ data0083〜0086)。速すぎる分は下り坂の減速(28/3/64)で抑える。その前は 82 から上げた。実車所見「スピードをもう少し上げてよい」)
         motorBreake = 52; // ブレーキ値
         motorNul = 65;    // ニュートラル値
 
@@ -1713,6 +1714,53 @@ unsigned char pushsw_get(void)
 // Arguments: motor:-100 to 100
 // Here, 0 is stop, 100 is forward, -100 is reverse
 //------------------------------------------------------------------//
+//------------------------------------------------------------------//
+// lineBarClear Function
+// 片側の窓に、はっきりした横線(ハーフライン)があるか。縦方向の 6 行(行 8,16,...,48)の画素数で判定する。
+// ・山が 23 以上、山の行が検出の行以降(添え字 2 以降)、両隣の行より 8 以上高い(孤立している)
+// ・18 以上の行が 2 行以下、反対側の山が 20 未満(カーブで寝た線・坂下で広がった線・左右の塊を除く)
+// ラインを見失った直後のガード(lineBlankMs)を素通りさせるために使う。見失った時間が長いと、本物の
+// 右ハーフラインが止められた(ログ data0088@行 665: 山 27、見失い時間の目安 360ms)
+//------------------------------------------------------------------//
+bool lineBarClear(bool leftSide)
+{
+    int peak = 0;
+    int peakRow = 0;
+    int highRows = 0;
+    int oppositePeak = 0;
+
+    for (int i = 0; i < LINE_DBG_ROWS; i++)
+    {
+        int v = leftSide ? lineDbgRowLeft[i] : lineDbgRowRight[i];
+        int o = leftSide ? lineDbgRowRight[i] : lineDbgRowLeft[i];
+        if (v > peak)
+        {
+            peak = v;
+            peakRow = i;
+        }
+        if (v >= 18)
+        {
+            highRows++;
+        }
+        if (o > oppositePeak)
+        {
+            oppositePeak = o;
+        }
+    }
+    if (peak < 23 || peakRow < 2 || highRows > 2 || oppositePeak >= 20)
+    {
+        return false;
+    }
+    int below = leftSide ? lineDbgRowLeft[peakRow - 1] : lineDbgRowRight[peakRow - 1];
+    bool isolated = (peak - below >= 8);
+    if (peakRow < LINE_DBG_ROWS - 1)
+    {
+        int above = leftSide ? lineDbgRowLeft[peakRow + 1] : lineDbgRowRight[peakRow + 1];
+        isolated = isolated && (peak - above >= 8);
+    }
+    return isolated;
+}
+
 void motor(int accele_l, int accele_r)
 {
     int sw_data;
