@@ -59,6 +59,9 @@
 // 片側ハーフラインを受け付けない lineBlankMs の下限(ms)と上限(ms)。本物は 0 だった
 #define LINE_BLANK_MAX_MS 100
 
+// ハーフライン検出後(pattern 52〜54)に、検出の行・中心線の行・偏差の行を下げる(手前にする)行数
+#define LANE_ROW_DOWN 12
+
 // クロスライン後(pattern 22, 23)に、車がほぼ止まっていたら出力を上げて動かす
 #define CRANK_STALL_MS 150
 #define CRANK_STALL_POWER 85
@@ -1094,7 +1097,10 @@ void intTimer(void)
         // }
         // else
         // {
+        // ハーフライン検出後(52〜54)は、検出の行を LANE_ROW_DOWN だけ下げる(手前の行にする)。上げたままだと、
+        // 奥のセンターラインに吸われて、レーンチェンジがきれいにならない(先輩のアドバイス)
         if(pattern<=4)createLineFlag(18);
+        else if(pattern >= 52 && pattern <= 54)createLineFlag(24 + LANE_ROW_DOWN);
         else createLineFlag(24); // ラインを検出する行数)
                             // }
         createHandleVal();
@@ -1628,7 +1634,7 @@ void intTimer(void)
         // ハーフラインを読み飛ばす
 
         motor(laneHoldPower(40), laneHoldPower(40));
-        myHandleVal = allDeviation[28] * 0.32;
+        myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * 0.32; // 偏差の行も下げる(28 から)
         handle(myHandleVal);
         if (cnt1 >= lineSkipDistance && !lineflag_left && !lineflag_right)
         {
@@ -1686,7 +1692,7 @@ void intTimer(void)
             break;
         }
         motor(laneHoldPower(60), laneHoldPower(60));
-        myHandleVal = allDeviation[28] * 0.2;
+        myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * 0.2; // 偏差の行も下げる(28 から)
         handle(myHandleVal);
         
         break;
@@ -2412,6 +2418,7 @@ void createLineFlag(int rowNum)
     volatile int centerWidth = 40;    // 中心線があるかの検出に中心から何列のデータを使うか指定(中心線の幅数)
 
     if(pattern<=4)centerRowNum = 18;
+    else if(pattern >= 52 && pattern <= 54)centerRowNum = 25 + LANE_ROW_DOWN; // ハーフライン検出後は中心線の行も下げる
     else centerRowNum = 25; // ラインを検出する行数
 
     volatile int brightnessThreshold = 0; // 明るさの閾値明るさは255段階になっていて閾値より下の値が来ていた場合は切り捨てる
