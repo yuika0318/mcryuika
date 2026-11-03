@@ -81,17 +81,20 @@
 
 // 下り坂の減速(pattern 11)。エンコーダ値が DOWNHILL_ENC を超えると、超えたぶん × DOWNHILL_GAIN %
 // だけ出力を下げる(最小 DOWNHILL_MIN_POWER %)
-#define DOWNHILL_ENC 28 // 33 から(充電が多いと速すぎるため。実車所見)
-#define DOWNHILL_GAIN 3
-#define DOWNHILL_MIN_POWER 64
+#define DOWNHILL_ENC 26 // 28 から(実車所見: 下りで少しブレーキをかける)。その前は 33 から(充電が多いと速すぎるため。実車所見)
+#define DOWNHILL_GAIN 4       // 3 から(実車所見: 下りで少しブレーキをかける)
+#define DOWNHILL_MIN_POWER 56 // 64 から
 
 // カーブの減速(pattern 11)。|allDeviation[23]| が CURVE_SLOW_DEV を超えると、超えたぶん ×
 // CURVE_SLOW_RATE_PERCENT % だけ出力を下げる(最小 CURVE_SLOW_MIN_POWER)。速度が CURVE_SLOW_ENC を超えて
 // いるときは、超えたぶん × CURVE_SLOW_ENC_GAIN をさらに下げる(昼前の版にカーブの速度を落とす分だけ足した。実車所見)
 #define STALL_BOOST_ENC 2          // エンコーダがこれ以下(止まっている)なら出力を 100 にする
 #define STALL_BOOST_MIN_COURSE 300 // スタート直後は対象外
-#define NORMAL_MAX_POWER 70   // 通常トレース(pattern 11)の出力の上限(%)
-#define SPEED_TARGET_ENC 22  // 通常トレースのエンコーダの目標(基本出力 82 のときの平均 22.5 が完走した ログ data0099)
+#define NORMAL_MAX_POWER 76   // 通常トレース(pattern 11)の出力の上限(%)。70 から(実車所見: 通常をもう少し上げる)
+#define UPHILL_START_DEFICIT 4 // 目標より速度がこれ以上落ちたら、上り坂とみなして上限を上げる
+#define UPHILL_GAIN 3          // 落ちたぶん × この値(%)だけ上限を上げる
+#define UPHILL_MAX_POWER 90    // 上り坂の出力の上限(%)
+#define SPEED_TARGET_ENC 24 // 22 から(通常をもう少し上げる。実車所見)。 // 通常トレースのエンコーダの目標(基本出力 82 のときの平均 22.5 が完走した ログ data0099)
 #define SPEED_FB_GAIN 2       // 目標との差 1 あたりの出力の補正(%)
 #define SPEED_FB_MIN_POWER 60 // 補正で下げる下限
 #define CURVE_SLOW_DEV 25
@@ -1436,9 +1439,23 @@ void intTimer(void)
         }
         // 通常トレースの出力の上限(実車所見: 速度が出すぎる。100% まで上げない)。止まっている間の引き上げと
         // 速度の補正の上げ幅も、この上限までにする
-        if (motorSpeed > NORMAL_MAX_POWER)
+        // 坂を上って速度が目標より UPHILL_START_DEFICIT 以上落ちたときは、落ちたぶん × UPHILL_GAIN だけ上限を上げる
+        // (最大 UPHILL_MAX_POWER。実車所見: 坂を上る速度をもっと上げる)
         {
-            motorSpeed = NORMAL_MAX_POWER;
+            int maxPower = NORMAL_MAX_POWER;
+            int deficit = SPEED_TARGET_ENC - (int)encoder.getCnt();
+            if (deficit > UPHILL_START_DEFICIT)
+            {
+                maxPower += (deficit - UPHILL_START_DEFICIT) * UPHILL_GAIN;
+                if (maxPower > UPHILL_MAX_POWER)
+                {
+                    maxPower = UPHILL_MAX_POWER;
+                }
+            }
+            if (motorSpeed > maxPower)
+            {
+                motorSpeed = maxPower;
+            }
         }
         motor(motorSpeed, motorSpeed);
         // ゲイン: 0.28 だとカーブで大きくずれ(|d23|>40 が17%)、0.35 だと蛇行が増えた(舵の符号反転が
