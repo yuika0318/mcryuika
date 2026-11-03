@@ -90,11 +90,15 @@
 // いるときは、超えたぶん × CURVE_SLOW_ENC_GAIN をさらに下げる(昼前の版にカーブの速度を落とす分だけ足した。実車所見)
 #define STALL_BOOST_ENC 2          // エンコーダがこれ以下(止まっている)なら出力を 100 にする
 #define STALL_BOOST_MIN_COURSE 300 // スタート直後は対象外
-#define NORMAL_MAX_POWER 76   // 通常トレース(pattern 11)の出力の上限(%)。70 から(実車所見: 通常をもう少し上げる)
+// 右レーンチェンジの旋回(pattern 55)の終わり: 進んだ距離 LANE_TURN_COUNT_RIGHT カウント以上(最短 LANE_TURN_MIN_MS、最長 LANE_TURN_MAX_MS)
+#define LANE_TURN_COUNT_RIGHT 115 // 時間 100ms で進んだ距離の中央値(111〜122)
+#define LANE_TURN_MIN_MS 60
+#define LANE_TURN_MAX_MS 250
+#define NORMAL_MAX_POWER 73   // 通常トレース(pattern 11)の出力の上限(%)。76 から(実車所見: 通常を少しだけ下げる)。その前は 70 から
 #define UPHILL_START_DEFICIT 4 // 目標より速度がこれ以上落ちたら、上り坂とみなして上限を上げる
 #define UPHILL_GAIN 3          // 落ちたぶん × この値(%)だけ上限を上げる
 #define UPHILL_MAX_POWER 90    // 上り坂の出力の上限(%)
-#define SPEED_TARGET_ENC 24 // 22 から(通常をもう少し上げる。実車所見)。 // 通常トレースのエンコーダの目標(基本出力 82 のときの平均 22.5 が完走した ログ data0099)
+#define SPEED_TARGET_ENC 23 // 24 から(通常を少しだけ下げる。実車所見)。その前は 22 から(通常をもう少し上げる)。 // 通常トレースのエンコーダの目標(基本出力 82 のときの平均 22.5 が完走した ログ data0099)
 #define SPEED_FB_GAIN 2       // 目標との差 1 あたりの出力の補正(%)
 #define SPEED_FB_MIN_POWER 60 // 補正で下げる下限
 #define CURVE_SLOW_DEV 25
@@ -354,6 +358,8 @@ volatile unsigned char lineDbgRowLeft[LINE_DBG_ROWS];
 volatile unsigned char lineDbgRowRight[LINE_DBG_ROWS];
 // ライン(中心線を含む白)を見失っていた時間の目安。見失い中の片側ハーフライン検出を無視するのに使う
 volatile int lineBlankMs;
+volatile int laneTurnStartCount; // 右レーンチェンジの旋回(pattern 55)を始めたときの走行距離
+volatile bool laneTurnDone;
 volatile int crankRightMs = CRANK_RIGHT_MS; // 右クランク(41)の継続時間(入口の速度で変える)
 volatile int crankScoreLeft;  // pattern 23 の間に見えた左側の線の最大画素数(クランクの向きの判定用)
 volatile int crankScoreRight; // 同、右側
@@ -1677,6 +1683,7 @@ void intTimer(void)
             pattern = 55;
             led_m(100, 1, 0, 0);
             cnt1 = 0;
+            laneTurnStartCount = encoder.getCourseCount();
         }
         break;
 
@@ -1684,7 +1691,20 @@ void intTimer(void)
 
         handle(laneHandleVal);
         motor(laneMotorPowerLeft, laneCounterMotorPowerRight);
-        if (cnt1 > laneDistance)
+        // 右レーンチェンジ(舵が負)は、時間(laneDistance)ではなく進んだ距離で旋回の終わりを決める。
+        // 時間だと、旋回中に進む距離が 51〜163 カウントとばらつき(車が止まっていたり速かったりする)、
+        // 旋回後に線が戻る位置が偏差 -61〜+58 と大きくばらついた(ログ data0090〜0104)。
+        // 左レーンチェンジは従来どおり時間
+        laneTurnDone = false;
+        if (laneHandleVal < 0)
+        {
+            laneTurnDone = (cnt1 >= LANE_TURN_MIN_MS && encoder.getCourseCount() - laneTurnStartCount >= LANE_TURN_COUNT_RIGHT) || cnt1 > LANE_TURN_MAX_MS;
+        }
+        else
+        {
+            laneTurnDone = (cnt1 > laneDistance);
+        }
+        if (laneTurnDone)
         {
            // while(1) motor(0, 0);
             pattern = 11;
