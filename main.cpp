@@ -97,9 +97,9 @@
 //   エンコーダ 26 以上が 60%、32 以上が 36%。それまでは 26% と 5.8%)、速度 26〜31 で |d23|>40 が
 //   32%(以前 12.7%)とカーブがふらついたため、33 / 2 / 70 から 28 / 3 / 64 にした
 // 満充電で暴走気味のため、さらに 28 / 3 / 64 から 25 / 4 / 60 にした
-#define DOWNHILL_ENC 21 // 25 から。クランク手前の速度を落とす(実車所見)
-#define DOWNHILL_GAIN 4
-#define DOWNHILL_MIN_POWER 60
+#define DOWNHILL_ENC 33 // 昼前の版(39c0f6c)の値に戻した。遅すぎるため(実車所見)
+#define DOWNHILL_GAIN 2
+#define DOWNHILL_MIN_POWER 70
 
 // はっきりした横線と見なす縦方向の山(片側の窓の最大画素数)
 #define LINE_BAR_CLEAR_PEAK 25
@@ -1557,7 +1557,7 @@ void intTimer(void)
         }
         
         motorTarget = 65; // エンコーダー目標値
-        motorAcsel = 68;  // アクセル値(74 から。クランク手前の速度が高すぎる(エンコーダ 26〜32)ため、通常トレースで落とす。実車所見)
+        motorAcsel = 88;  // アクセル値(68 から。遅すぎる。昼前の版が一番良かった(実車所見)ため、昼前の 88 に戻す)
         motorBreake = 52; // ブレーキ値
         motorNul = 65;    // ニュートラル値
 
@@ -1813,7 +1813,9 @@ void intTimer(void)
     case 53:
         // ハーフライン後のトレース、レーンチェンジ
 
-        if(cnt1>1800)
+        // 1800ms から短縮。偽のハーフラインで 53 に入ると、中心線が見えている間ずっと待って、
+        // 通常トレースに戻れなかった(ログ data0062@行 518〜621: 1.7 秒)。本物は 53 に 6〜32 フレーム(100〜530ms)
+        if(cnt1>900)
         {
             laneEvent = 22;
             laneEventAge = 0;
@@ -2050,9 +2052,21 @@ int lineBarPeak(bool leftSide)
 // ・画像が暗めのとき(最大輝度が LINE_DIM_MAX 未満)は、はっきりした横線のときだけ受け付ける。
 //   明るさ閾値の下限を 200 から 100 に下げて、暗い場所の本物を検出できるようにした代わりの条件
 //   (ログ data0053/0054: レーンチェンジのあたりは最大輝度 130〜200 と暗く、下限 200 で全部 0 になった)
+// ・「はっきりした横線」は、山が 25 以上で、検出の行(24 行目以降 = 添え字 2 以降)にあり、20 以上の行が 2 行以下のもの。
+//   カーブで寝た線(15/20/25/25/23/21)や、遠い行だけの山(25/15/0/0/0/0)は含めない
+//   (ログ data0062@行 518: カーブの右の線をハーフラインと誤検出、@行 704: 止まった車が遠い行の山で誤検出)
 bool lineSingleOK(bool leftSide)
 {
-    bool bar = (lineBarPeak(leftSide) >= LINE_BAR_CLEAR_PEAK);
+    int highRows = 0;
+    for (int i = 0; i < LINE_DBG_ROWS; i++)
+    {
+        int v = leftSide ? lineDbgRowLeft[i] : lineDbgRowRight[i];
+        if (v >= 20)
+        {
+            highRows++;
+        }
+    }
+    bool bar = (lineBarPeak(leftSide) >= LINE_BAR_CLEAR_PEAK) && lineBarPeakRow(leftSide) >= 2 && highRows <= 2;
     bool guardsOk = (lineBlankMs < LINE_BLANK_MAX_MS && lineDevBigMs == 0);
     bool dimOk = (lineDbgMax >= LINE_DIM_MAX) || bar;
 
