@@ -62,17 +62,13 @@
 // 片側ハーフラインの「孤立した山」による検出(lineHalf)。検出の行(24〜27)の合算が基準の 26 に届かなくても、
 // 縦方向 6 行のうち手前の行を除く 5 行のどれかが SHARP_PEAK 以上で、両隣の行より SHARP_DIFF 以上高ければ横線と見なす
 // (ログ data0089@行 917〜924: 右ハーフラインが 23〜25 止まりで見逃された。隣の行は 7〜14)
-#define SHARP_PEAK 23
+#define SHARP_PEAK 25    // 23 から(実車所見: 閾値が低すぎて坂下で検出した。0089@行 917 の山は 26)
 #define SHARP_DIFF 8
-#define SHARP_MAX_DEV 15 // 孤立した山を使う |d23| の上限(本物の検出時は 1〜5)
+#define SHARP_MAX_DEV 8  // 15 から。孤立した山を使う |d23| の上限(本物の検出時は 1〜5)。坂下は偏差が大きい
 #define SHARP_DIM_MAX 213 // 最大輝度がこれ未満のフレームでは使わない
 
-// 右クランク(pattern 41)の継続時間。入口が速いほど出口で曲がりすぎる(ログ data0060〜0089:
-// 出口の偏差の最大は、入口のエンコーダ 15 以下で +8〜+21、23 で +36、29 で +57)ため、速いぶん短くする
+// 右クランク(pattern 41)の継続時間(ms)
 #define CRANK_RIGHT_MS 410
-#define CRANK_FAST_ENC 16
-#define CRANK_FAST_GAIN 5
-#define CRANK_RIGHT_MIN_MS 320
 #define LINE_BLANK_CAP_MS 600
 
 // レーンチェンジ中の速度維持(pattern 52, 53)。上りなどで速度が落ちて止まると、旋回しても
@@ -1335,7 +1331,7 @@ void intTimer(void)
                 // 旋回後、新しい車線に十分寄れておらず、元の車線のラインが画面の左に残って、
                 // それに捕まって左へ切り戻される(ログ data0002/0008: 旋回後に d23 が +44〜+76、舵は -15〜-20)。
                 // 実車所見も「ハンドルの切りが足りない」のため、-19 から -22 に増やした
-                laneHandleVal = -21; // -20 から(実車所見で 21 にする。-25 のログは data0077、-20 は data0079〜0080)。その前は -22 から。旋回後も新しい車線のラインが右に残る(d23 が -25〜-43 のまま)ため
+                laneHandleVal = -20; // -21 から(実車所見で 20 にする)。その前は -20 から(実車所見で 21 にする。-25 のログは data0077、-20 は data0079〜0080)。その前は -22 から。旋回後も新しい車線のラインが右に残る(d23 が -25〜-43 のまま)ため
                 laneMotorPowerLeft = 95; // 85 から(実車所見で上げる。旋回開始時のエンコーダが 0〜7 と低い。ログ data0079/0080)。その前は 78 では旋回中に車が止まりかけた(エンコーダ 10,4,0,0,0。ログ data0005)ため 85 に戻した
                 laneMotorPowerRight = -20;
                 // pattern 55 は laneMotorPowerRight ではなく laneCounterMotorPowerRight を使う(従来は未代入で 0)。
@@ -1492,15 +1488,8 @@ void intTimer(void)
             handle(-24);
             motor(100, -100);
             pattern = 41;
+            // 入口の速度で旋回を短くする変更は戻した(実車所見: 減速しすぎ)。410ms 固定
             crankRightMs = CRANK_RIGHT_MS;
-            if ((int)encoder.getCnt() > CRANK_FAST_ENC)
-            {
-                crankRightMs = CRANK_RIGHT_MS - ((int)encoder.getCnt() - CRANK_FAST_ENC) * CRANK_FAST_GAIN;
-                if (crankRightMs < CRANK_RIGHT_MIN_MS)
-                {
-                    crankRightMs = CRANK_RIGHT_MIN_MS;
-                }
-            }
             encoder.clear();
             break;
         }
