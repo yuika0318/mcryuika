@@ -64,7 +64,7 @@
 // (ログ data0089@行 917〜924: 右ハーフラインが 23〜25 止まりで見逃された。隣の行は 7〜14)
 #define SHARP_PEAK 25    // 23 から(実車所見: 閾値が低すぎて坂下で検出した。0089@行 917 の山は 26)
 #define SHARP_DIFF 8
-#define SHARP_MAX_DEV 8  // 15 から。孤立した山を使う |d23| の上限(本物の検出時は 1〜5)。坂下は偏差が大きい
+#define SHARP_MAX_DEV 10 // 8 から(ログ data0091@行 897 の d23 が 7〜9 で境目だったため)。その前は 15 から。孤立した山を使う |d23| の上限(本物の検出時は 1〜5)。坂下は偏差が大きい
 #define SHARP_DIM_MAX 213 // 最大輝度がこれ未満のフレームでは使わない
 
 // 右クランク(pattern 41)の継続時間(ms)
@@ -1410,7 +1410,7 @@ void intTimer(void)
         // ゲイン: 0.28 だとカーブで大きくずれ(|d23|>40 が17%)、0.35 だと蛇行が増えた(舵の符号反転が
         // 0.3回/秒 から 0.5〜1.4回/秒、ログ data0001〜0006)。中間の 0.31 にしたが、実車でまだ
         // 高いとの所見のため 0.295 にした
-        myHandleVal = allDeviation[23] * 0.296; // 実車所見で 0.296 に変更(0.292 でふらついたため。ただしログでは 0.292 の符号反転が 0.68〜0.91回/秒で、0.295 の 0.25〜0.34 より多かった)
+        myHandleVal = allDeviation[23] * 0.285; // 実車所見で 0.296 に変更(0.292 でふらついたため。ただしログでは 0.292 の符号反転が 0.68〜0.91回/秒で、0.295 の 0.25〜0.34 より多かった)
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= COURSE_END_COUNT)
@@ -1762,7 +1762,9 @@ bool lineBarClear(bool leftSide)
             oppositePeak = o;
         }
     }
-    if (peak < 23 || peakRow < 2 || highRows > 2 || oppositePeak >= 20)
+    // 反対側は 26 以上(ほぼ全幅)で除く。20 だと、中心線が斜めに写って反対側が 22 まで増えたとき
+    // 本物を除く(ログ data0091@行 897〜903)
+    if (peak < 23 || peakRow < 2 || highRows > 2 || oppositePeak >= 26)
     {
         return false;
     }
@@ -1793,7 +1795,7 @@ bool lineHalf(bool leftSide)
         return false;
     }
     int full = 0;
-    int oppositePeak = 0;
+    bool oppositeBar = false;
     for (int i = 0; i < LINE_DBG_ROWS; i++)
     {
         int v = leftSide ? lineDbgRowLeft[i] : lineDbgRowRight[i];
@@ -1802,12 +1804,27 @@ bool lineHalf(bool leftSide)
         {
             full++;
         }
-        if (o > oppositePeak)
+        // 反対側にも孤立した山(20 以上、両隣の行より 6 以上高い)があれば、クロスの途中なので使わない。
+        // 反対側の山の高さだけで除くと、中心線が斜めに写って反対側が 22 まで増えたとき(手前に向かって増える形)に
+        // 本物の右ハーフラインを除いてしまう(ログ data0091@行 897〜903: 左が 13/15/17/19/21/22)
+        if (o >= 20)
         {
-            oppositePeak = o;
+            bool iso = true;
+            if (i > 0)
+            {
+                iso = iso && (o - (leftSide ? lineDbgRowRight[i - 1] : lineDbgRowLeft[i - 1]) >= 6);
+            }
+            if (i < LINE_DBG_ROWS - 1)
+            {
+                iso = iso && (o - (leftSide ? lineDbgRowRight[i + 1] : lineDbgRowLeft[i + 1]) >= 6);
+            }
+            if (iso)
+            {
+                oppositeBar = true;
+            }
         }
     }
-    if (full > 2 || oppositePeak >= 20)
+    if (full > 2 || oppositeBar)
     {
         return false;
     }
