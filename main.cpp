@@ -69,7 +69,7 @@
 #define LANE_HALF_MAX_DEV 22
 
 // 右レーンチェンジの、ハーフライン読み飛ばしのあと(pattern 54)にハンドル 0 で直進する時間(ms)
-#define LANE_STRAIGHT_RIGHT_MS 5 // 15 から(曲がりに入るのが遅いため。実車所見)
+#define LANE_STRAIGHT_RIGHT_MS 0 // 5 から(手前の行で中心線が切れたのを見るぶん、曲がりに入るのが遅れないように 0 にする)。その前は 15 から(曲がりに入るのが遅いため。実車所見)
 
 // クロスライン後(pattern 22, 23)に、車がほぼ止まっていたら出力を上げて動かす
 #define CRANK_STALL_MS 150
@@ -107,9 +107,10 @@
 
 // 下り坂の減速(pattern 11)。エンコーダ値が DOWNHILL_ENC を超えると、超えたぶん × DOWNHILL_GAIN %
 // だけ出力を下げる(最小 DOWNHILL_MIN_POWER %)
-#define DOWNHILL_ENC 26 // 28 から(実車所見: 下りで少しブレーキをかける)。その前は 33 から(充電が多いと速すぎるため。実車所見)
-#define DOWNHILL_GAIN 4       // 3 から(実車所見: 下りで少しブレーキをかける)
-#define DOWNHILL_MIN_POWER 56 // 64 から
+#define CROSS_STEER_GAIN 0.3 // クロス後(22, 23)の舵のゲイン(0.2 から)
+#define DOWNHILL_ENC 25 // 26 から(下りが速くなったため、もう少しブレーキをかける。実車所見)。その前は// 28 から(実車所見: 下りで少しブレーキをかける)。その前は 33 から(充電が多いと速すぎるため。実車所見)
+#define DOWNHILL_GAIN 6       // 4 から(下りが速くなったため。実車所見)
+#define DOWNHILL_MIN_POWER 48 // 56 から
 
 // カーブの減速(pattern 11)。|allDeviation[23]| が CURVE_SLOW_DEV を超えると、超えたぶん ×
 // CURVE_SLOW_RATE_PERCENT % だけ出力を下げる(最小 CURVE_SLOW_MIN_POWER)。速度が CURVE_SLOW_ENC を超えて
@@ -122,9 +123,9 @@
 #define LANE_TURN_MAX_MS 250
 #define NORMAL_MAX_POWER 78 // 73 から(新しい電池で速度が遅いと感じたため。実車所見)。その前は 76 から 73 に下げた。
 //#define NORMAL_MAX_POWER_OLD 73  // 通常トレース(pattern 11)の出力の上限(%)。76 から(実車所見: 通常を少しだけ下げる)。その前は 70 から
-#define UPHILL_START_DEFICIT 4 // 目標より速度がこれ以上落ちたら、上り坂とみなして上限を上げる
-#define UPHILL_GAIN 3          // 落ちたぶん × この値(%)だけ上限を上げる
-#define UPHILL_MAX_POWER 90    // 上り坂の出力の上限(%)
+#define UPHILL_START_DEFICIT 3 // 4 から(上り坂の速度が遅いため、早めに上限を上げる。実車所見)。// 目標より速度がこれ以上落ちたら、上り坂とみなして上限を上げる
+#define UPHILL_GAIN 5          // 3 から。落ちたぶん × この値(%)だけ上限を上げる
+#define UPHILL_MAX_POWER 95    // 90 から。上り坂の出力の上限(%)
 #define SPEED_TARGET_ENC 27 // 23 から(新しい電池で遅いと感じたため。完走したログ data0008/0009 の平均 25〜26 より少し速く)。その前は 24 から(通常を少しだけ下げる。実車所見)。その前は 22 から(通常をもう少し上げる)。 // 通常トレースのエンコーダの目標(基本出力 82 のときの平均 22.5 が完走した ログ data0099)
 #define SPEED_FB_GAIN 2       // 目標との差 1 あたりの出力の補正(%)
 #define SPEED_FB_GAIN_FAST 2 // 3 から戻す(目標を超えたぶんの補正が強く、速度が目標より上がりにくかった)。 // 目標より速いときの補正(%/エンコーダ 1)。電池を替えて速くなったときに出力を下げる
@@ -1124,8 +1125,9 @@ void intTimer(void)
         // ハーフライン検出後(52〜54)は、検出の行を LANE_ROW_DOWN だけ下げる(手前の行にする)。上げたままだと、
         // 奥のセンターラインに吸われて、レーンチェンジがきれいにならない(先輩のアドバイス)
         if(pattern<=4)createLineFlag(18);
-        // 53・54 の検出の行・中心線の行は、元の行(24, 25)に戻した。手前の行(36, 37)で中心線が切れたかを見ると、
-        // 切れたと判定されるのが遅れ、曲がりに入るのが遅い(実車所見)。偏差の行(舵)だけ下げたままにする
+        // 53・54 では、検出の行・中心線の行を手前(36, 37)にして、中心線が切れたら曲がる(実車所見の指示)。
+        // 52 は従来の行のまま(52 からクロス 22 へ進む判定を変えない)
+        else if(pattern == 53 || pattern == 54)createLineFlag(24 + LANE_ROW_DOWN);
         else createLineFlag(24); // ラインを検出する行数)
                             // }
         createHandleVal();
@@ -1548,7 +1550,9 @@ void intTimer(void)
         // 止まって CRANK_STALL_MS 続いたら出力を CRANK_STALL_POWER にする(60% / 45% のまま動けず、右クランクの印に
         // 届かなかった。ログ data0114@行 787〜915: エンコーダ 0 のまま 23 に 130 フレーム)
         motor(crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 60, crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 60);
-        myHandleVal = allDeviation[20] * 0.2;
+        // 舵のゲインを 0.2 から CROSS_STEER_GAIN に上げる。クロスを斜めに通るとき(偏差 +14, +34, +59)、0.2 では戻しきれず
+        // コースを外れて左クランクの印に届かなかった(ログ data0012@行 892〜912: 画像が暗くなり線を見失った)
+        myHandleVal = allDeviation[20] * CROSS_STEER_GAIN;
         handle(myHandleVal);
         if (cnt1>= 130 && !lineflag_left && !lineflag_right)
         {
@@ -1624,7 +1628,7 @@ void intTimer(void)
             crankScoreRight = lineDbgRight;
         }
         motor(crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 45, crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 45);
-        myHandleVal = allDeviation[20] * 0.2;
+        myHandleVal = allDeviation[20] * CROSS_STEER_GAIN;
         handle(myHandleVal);
         break;
 
@@ -2485,6 +2489,7 @@ void createLineFlag(int rowNum)
     volatile int centerWidth = 40;    // 中心線があるかの検出に中心から何列のデータを使うか指定(中心線の幅数)
 
     if(pattern<=4)centerRowNum = 18;
+    else if(pattern == 53 || pattern == 54)centerRowNum = 25 + LANE_ROW_DOWN; // ハーフライン読み飛ばしのあとは中心線の行を手前にする
     else centerRowNum = 25; // ラインを検出する行数
 
     volatile int brightnessThreshold = 0; // 明るさの閾値明るさは255段階になっていて閾値より下の値が来ていた場合は切り捨てる
