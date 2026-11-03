@@ -94,7 +94,12 @@
 #define LANE_TURN_COUNT_RIGHT 115 // 時間 100ms で進んだ距離の中央値(111〜122)
 #define LANE_TURN_MIN_MS 60
 #define LANE_TURN_MAX_MS 250
-#define NORMAL_MAX_POWER 73   // 通常トレース(pattern 11)の出力の上限(%)。76 から(実車所見: 通常を少しだけ下げる)。その前は 70 から
+// クロスライン後(pattern 22, 23)に、車がほぼ止まっていたら出力を上げて動かす
+#define CRANK_STALL_MS 200
+#define CRANK_STALL_POWER 85
+#define CROSS_FULL_PEAK 27    // 全幅の横線と見なす縦方向の山(片側の窓 27 画素のすべて)
+#define CROSS_EVIDENCE_MS 170  // 左右の全幅の横線が、この時間以内に同じ高さで出たらクロスライン
+#define NORMAL_MAX_POWER 73  // 通常トレース(pattern 11)の出力の上限(%)。76 から(実車所見: 通常を少しだけ下げる)。その前は 70 から
 #define UPHILL_START_DEFICIT 4 // 目標より速度がこれ以上落ちたら、上り坂とみなして上限を上げる
 #define UPHILL_GAIN 3          // 落ちたぶん × この値(%)だけ上限を上げる
 #define UPHILL_MAX_POWER 90    // 上り坂の出力の上限(%)
@@ -198,6 +203,9 @@ unsigned char pushsw_get(void);
 void motor(int accele_l, int accele_r);
 bool lineBarClear(bool leftSide);
 bool lineHalf(bool leftSide);
+int lineBarFullRows(bool leftSide);
+int lineBarFullFirstRow(bool leftSide);
+bool lineCrossEvidence(void);
 void handle(int angle);
 int laneHoldPower(int basePower);
 unsigned char dipsw_get(void);
@@ -358,6 +366,12 @@ volatile unsigned char lineDbgRowLeft[LINE_DBG_ROWS];
 volatile unsigned char lineDbgRowRight[LINE_DBG_ROWS];
 // ライン(中心線を含む白)を見失っていた時間の目安。見失い中の片側ハーフライン検出を無視するのに使う
 volatile int lineBlankMs;
+volatile int crankStallMs; // pattern 22, 23 で、車がほぼ止まっている時間(ms)
+volatile int leftBarMs;  // 左側で全幅の横線が出てからの時間の目安(ms)
+volatile int rightBarMs; // 同、右側
+volatile int leftBarRow; // その横線が出た行の番号(LINE_DBG_ROWS の添え字)
+volatile int rightBarRow;
+volatile bool crossEvidenceHit;
 volatile int laneTurnStartCount; // 右レーンチェンジの旋回(pattern 55)を始めたときの走行距離
 volatile bool laneTurnDone;
 volatile int crankRightMs = CRANK_RIGHT_MS; // 右クランク(41)の継続時間(入口の速度で変える)
@@ -1178,6 +1192,40 @@ void intTimer(void)
         lineBlankMs--;
     }
 
+    // pattern 22, 23 で車がほぼ止まっている時間(1ms ごと)
+    if ((pattern == 22 || pattern == 23) && (int)encoder.getCnt() <= 1)
+    {
+        if (crankStallMs < 2000)
+        {
+            crankStallMs++;
+        }
+    }
+    else
+    {
+        crankStallMs = 0;
+    }
+
+    // 左右それぞれで、全幅(縦方向の山が CROSS_FULL_PEAK)の横線が出てからの時間と、その行の番号の記録(1ms ごと)。
+    // 全幅の行が 3 行以上ある(画面全体が白い)フレームは、露出のちらつきなので記録しない
+    if (lineBarFullRows(true) > 0 && lineBarFullRows(true) <= 2)
+    {
+        leftBarMs = CROSS_EVIDENCE_MS;
+        leftBarRow = lineBarFullFirstRow(true);
+    }
+    else if (leftBarMs > 0)
+    {
+        leftBarMs--;
+    }
+    if (lineBarFullRows(false) > 0 && lineBarFullRows(false) <= 2)
+    {
+        rightBarMs = CROSS_EVIDENCE_MS;
+        rightBarRow = lineBarFullFirstRow(false);
+    }
+    else if (rightBarMs > 0)
+    {
+        rightBarMs--;
+    }
+
     if (debug_mode != 0 || initFlag != 0)
     {
         return; // デバッグモードなら、ここで割り込み終了
@@ -1331,11 +1379,25 @@ void intTimer(void)
                 encoder.clear();
                 pattern = 21;
             }
+            else if (lineCrossEvidence())
+            {
+                // 検出の行(24〜27)では片側しか立たなくても、左右とも同じ高さに全幅の横線が出ていればクロスライン。
+                // 車が傾いたりゆっくり進むと、左右の端が検出の行を別々のフレームで通り、クロスを右ハーフライン
+                // (レーンチェンジ)と誤認して、左クランクが検出されなかった(ログ data0106@行 756〜762)。
+                // この経路は 21 → 22 へ進み、レーンチェンジの判定(下の2つ)は行わない
+                encoder.clear();
+                pattern = 21;
+                crossEvidenceHit = true;
+            }
+            else
+            {
+                crossEvidenceHit = false;
+            }
         
             // 片側だけのハーフライン(レーンチェンジ)は、ラインを見失っていた直後は受け付けない。
             // 本物のレーンチェンジのハーフラインは、直前 500ms は中心線が見えていた(6件すべて)。
             // 左右同時(クロスライン)は、中心線が無いのが正常なので、この条件の対象外
-            if (lineHalf(false) && (lineflag_left || lineBlankMs < LINE_BLANK_MAX_MS || lineBarClear(false)))
+            if (!crossEvidenceHit && lineHalf(false) && (lineflag_left || lineBlankMs < LINE_BLANK_MAX_MS || lineBarClear(false)))
             {
                 encoder.clear();
                 pattern = 51;
@@ -1352,7 +1414,7 @@ void intTimer(void)
                 // もう少し曲げたいため、右輪を少し逆転させる(-10)
                 laneCounterMotorPowerRight = -15; // -10 から(右レーンにまだ乗れないときがあるため。実車所見)
             }
-            if (lineHalf(true) && (lineflag_right || lineBlankMs < LINE_BLANK_MAX_MS || lineBarClear(true)))
+            if (!crossEvidenceHit && lineHalf(true) && (lineflag_right || lineBlankMs < LINE_BLANK_MAX_MS || lineBarClear(true)))
             {
                 encoder.clear();
                 pattern = 51;
@@ -1491,7 +1553,8 @@ void intTimer(void)
         // クロスラインを読み飛ばす
         // motor(0, 0);
         // break;
-        motor(60, 60);
+        // 止まって CRANK_STALL_MS 続いたら出力を CRANK_STALL_POWER にする(60% のまま動けず終わった。ログ data0107@行 1925〜)
+        motor(crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 60, crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 60);
         myHandleVal = allDeviation[20] * 0.2;
         handle(myHandleVal);
         if (cnt1>= 130 && !lineflag_left && !lineflag_right)
@@ -1564,7 +1627,7 @@ void intTimer(void)
         {
             crankScoreRight = lineDbgRight;
         }
-        motor(45, 45);
+        motor(crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 45, crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 45);
         myHandleVal = allDeviation[20] * 0.2;
         handle(myHandleVal);
         break;
@@ -1617,21 +1680,21 @@ void intTimer(void)
         // 52 から 22 に入るとき cnt1 とエンコーダをクリアする。11 から 21 経由で 22 に入るときは cnt1 = 0 にしているが、
         // 52 から直接入ると cnt1 が 52 の経過時間のままで、22 の「130ms 読み飛ばす」が 5〜6 フレーム(約 90ms)で
         // 終わり、クロスの途中で 23 に入った(ログ data0093/0094/0096/0097)
-        if (laneHandleVal < 0 && (lineflag_left || lineflag_cross))
+        if (laneHandleVal < 0 && (lineflag_left || lineflag_cross || lineCrossEvidence()))
         {
             cnt1 = 0;
             encoder.clear();
             pattern = 22;
             break;
         }
-        if (laneHandleVal > 0 && (lineflag_right || lineflag_cross))
+        if (laneHandleVal > 0 && (lineflag_right || lineflag_cross || lineCrossEvidence()))
         {
             cnt1 = 0;
             encoder.clear();
             pattern = 22;
             break;
         }
-        if (lineflag_cross == 1)
+        if (lineflag_cross == 1 || lineCrossEvidence())
         {
             cnt1 = 0;
             encoder.clear();
@@ -1857,6 +1920,46 @@ bool lineBarClear(bool leftSide)
         isolated = isolated && (peak - above >= 8);
     }
     return isolated;
+}
+
+//------------------------------------------------------------------//
+// 縦方向の 6 行のうち、片側の窓で全幅(CROSS_FULL_PEAK 以上)になっている行の数と、最初の行の番号
+//------------------------------------------------------------------//
+int lineBarFullRows(bool leftSide)
+{
+    int rows = 0;
+
+    for (int i = 0; i < LINE_DBG_ROWS; i++)
+    {
+        int v = leftSide ? lineDbgRowLeft[i] : lineDbgRowRight[i];
+        if (v >= CROSS_FULL_PEAK)
+        {
+            rows++;
+        }
+    }
+    return rows;
+}
+
+int lineBarFullFirstRow(bool leftSide)
+{
+    for (int i = 0; i < LINE_DBG_ROWS; i++)
+    {
+        int v = leftSide ? lineDbgRowLeft[i] : lineDbgRowRight[i];
+        if (v >= CROSS_FULL_PEAK)
+        {
+            return i;
+        }
+    }
+    return 0;
+}
+
+// クロスラインの証拠: 直前 CROSS_EVIDENCE_MS 以内に、左右とも全幅の横線が、同じ高さ(行の番号の差が 1 以内)で出た
+bool lineCrossEvidence(void)
+{
+    // 偏差が大きいとき(カーブ・見失い)は、線の塊が左右に動いて偽の証拠になるため使わない
+    // (ログ data0102@行 2020〜2022: d23 が -3 から -35 に動く間に、左の 27 と右の 27 が1行違いで出た)。
+    // 本物のクロスの偏差は 1〜9(data0103/0106/0107)
+    return leftBarMs > 0 && rightBarMs > 0 && abs(leftBarRow - rightBarRow) <= 1 && abs(allDeviation[23]) <= 15;
 }
 
 //------------------------------------------------------------------//
