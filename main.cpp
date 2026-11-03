@@ -90,6 +90,9 @@
 // いるときは、超えたぶん × CURVE_SLOW_ENC_GAIN をさらに下げる(昼前の版にカーブの速度を落とす分だけ足した。実車所見)
 #define STALL_BOOST_ENC 2          // エンコーダがこれ以下(止まっている)なら出力を 100 にする
 #define STALL_BOOST_MIN_COURSE 300 // スタート直後は対象外
+#define SPEED_TARGET_ENC 22   // 通常トレースのエンコーダの目標(基本出力 82 のときの平均 22.5 が完走した ログ data0099)
+#define SPEED_FB_GAIN 2       // 目標との差 1 あたりの出力の補正(%)
+#define SPEED_FB_MIN_POWER 60 // 補正で下げる下限
 #define CURVE_SLOW_DEV 25
 #define CURVE_SLOW_RATE_PERCENT 40
 #define CURVE_SLOW_MIN_POWER 64
@@ -1378,6 +1381,29 @@ void intTimer(void)
             if (motorSpeed < DOWNHILL_MIN_POWER)
             {
                 motorSpeed = DOWNHILL_MIN_POWER;
+            }
+        }
+        // 充電の状態(電池の電圧)で同じ出力でも速度が大きく変わる(ログ data0099 と data0100 は同じプログラムで、
+        // エンコーダ平均 22.5 と 12.6)。動いているときは、エンコーダが目標 SPEED_TARGET_ENC になるように、
+        // 出力を基本出力から (目標 - 実測) × SPEED_FB_GAIN だけ補正する(電池が弱くて遅ければ上げ、強くて速ければ下げる)
+        if ((int)encoder.getCnt() > STALL_BOOST_ENC)
+        {
+            int speedFb = motorAcsel + (SPEED_TARGET_ENC - (int)encoder.getCnt()) * SPEED_FB_GAIN;
+            if (speedFb > MAX_MOTOR_POWER)
+            {
+                speedFb = MAX_MOTOR_POWER;
+            }
+            if (speedFb < SPEED_FB_MIN_POWER)
+            {
+                speedFb = SPEED_FB_MIN_POWER;
+            }
+            if ((int)encoder.getCnt() <= DOWNHILL_ENC)
+            {
+                motorSpeed = speedFb;
+            }
+            else if (speedFb < motorSpeed)
+            {
+                motorSpeed = speedFb; // 下り坂の減速より強いときだけ
             }
         }
         {
