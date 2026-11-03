@@ -84,6 +84,8 @@
 
 // 右クランク(pattern 41)の継続時間(ms)
 #define CRANK_RIGHT_MS 410
+#define CRANK_RIGHT_MIN_MS 200   // 線が正面に見えても、これ未満では終わらない
+#define CRANK_RIGHT_END_DEV 12   // 新しい線がこの偏差以内に見えたら(2 回続けて)旋回を終える
 #define LINE_BLANK_CAP_MS 600
 
 // レーンチェンジ中の速度維持(pattern 52, 53)。上りなどで速度が落ちて止まると、旋回しても
@@ -114,7 +116,8 @@
 #define UPHILL_MAX_POWER 90    // 上り坂の出力の上限(%)
 #define SPEED_TARGET_ENC 23 // 24 から(通常を少しだけ下げる。実車所見)。その前は 22 から(通常をもう少し上げる)。 // 通常トレースのエンコーダの目標(基本出力 82 のときの平均 22.5 が完走した ログ data0099)
 #define SPEED_FB_GAIN 2       // 目標との差 1 あたりの出力の補正(%)
-#define SPEED_FB_MIN_POWER 60 // 補正で下げる下限
+#define SPEED_FB_GAIN_FAST 3  // 目標より速いときの補正(%/エンコーダ 1)。電池を替えて速くなったときに出力を下げる
+#define SPEED_FB_MIN_POWER 45 // 補正で下げる下限。60 から(電圧が高いと 60% でも速すぎるため)
 #define CURVE_SLOW_DEV 25
 #define CURVE_SLOW_RATE_PERCENT 40
 #define CURVE_SLOW_MIN_POWER 64
@@ -376,7 +379,8 @@ volatile int lineBlankMs;
 volatile int crankStallMs; // pattern 22, 23 で、車がほぼ止まっている時間(ms)
 volatile int laneTurnStartCount; // 右レーンチェンジの旋回(pattern 55)を始めたときの走行距離
 volatile bool laneTurnDone;
-volatile int crankRightMs = CRANK_RIGHT_MS; // 右クランク(41)の継続時間(入口の速度で変える)
+volatile int crankRightMs = CRANK_RIGHT_MS;
+volatile int crankRightEndFrames; // 右クランク(41)の継続時間(入口の速度で変える)
 volatile int crankScoreLeft;  // pattern 23 の間に見えた左側の線の最大画素数(クランクの向きの判定用)
 volatile int crankScoreRight; // 同、右側
 volatile unsigned char lineDbgImage[LINE_DBG_IMAGE_N];
@@ -1433,7 +1437,9 @@ void intTimer(void)
         // 出力を基本出力から (目標 - 実測) × SPEED_FB_GAIN だけ補正する(電池が弱くて遅ければ上げ、強くて速ければ下げる)
         if ((int)encoder.getCnt() > STALL_BOOST_ENC)
         {
-            int speedFb = motorAcsel + (SPEED_TARGET_ENC - (int)encoder.getCnt()) * SPEED_FB_GAIN;
+            // 目標より速いとき(電池の電圧が高いとき)は、補正を強くする(SPEED_FB_GAIN_FAST)
+            int speedErr = SPEED_TARGET_ENC - (int)encoder.getCnt();
+            int speedFb = motorAcsel + speedErr * (speedErr < 0 ? SPEED_FB_GAIN_FAST : SPEED_FB_GAIN);
             if (speedFb > MAX_MOTOR_POWER)
             {
                 speedFb = MAX_MOTOR_POWER;
@@ -1623,8 +1629,20 @@ void intTimer(void)
     case 41:
         // 右クランククリア処理　安定するまで少し待つ
         led_m(100, 0, 1, 1);
-        if (cnt1>= crankRightMs) // 410 は 380 から延長(出口で偏差が負のまま約300ms残るため)。入口が速いときは短くする
+        // 時間(410ms)だけで終わらせると、電池の電圧が高く旋回が速いときに曲がりすぎる(電池を替えたら右クランクが
+        // 曲がりすぎた。実車所見)。新しい線が正面(偏差が小さい)に見えたら、最短 CRANK_RIGHT_MIN_MS 以降は
+        // 410ms を待たずに終わる。電池が弱くて旋回が遅いときは、従来どおり 410ms
+        if (cnt1 >= CRANK_RIGHT_MIN_MS && lineflag_center && !lineflag_left && !lineflag_right && abs(allDeviation[23]) <= CRANK_RIGHT_END_DEV)
         {
+            crankRightEndFrames++;
+        }
+        else
+        {
+            crankRightEndFrames = 0;
+        }
+        if (cnt1>= crankRightMs || crankRightEndFrames >= 2) // 410 は 380 から延長(出口で偏差が負のまま約300ms残るため)
+        {
+            crankRightEndFrames = 0;
            // while(1) motor(0, 0);
             encoder.clear();
             pattern = 11;
