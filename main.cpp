@@ -115,14 +115,17 @@
 // カーブの減速(pattern 11)。|allDeviation[23]| が CURVE_SLOW_DEV を超えると、超えたぶん ×
 // CURVE_SLOW_RATE_PERCENT % だけ出力を下げる(最小 CURVE_SLOW_MIN_POWER)。速度が CURVE_SLOW_ENC を超えて
 // いるときは、超えたぶん × CURVE_SLOW_ENC_GAIN をさらに下げる(昼前の版にカーブの速度を落とす分だけ足した。実車所見)
-#define SPEED_KD 3.0f              // 加速度(エンコーダの1フレームあたりの増加)1 あたり出力を下げる(%)
+#define STALL_RELEASE_MS 150       // 動き出してから出力を抑える時間(ms)
+#define STALL_RELEASE_CAP 70       // その間の出力の上限(%)
+#define SPEED_KD 3.0f             // 加速度(エンコーダの1フレームあたりの増加)1 あたり出力を下げる(%)
 #define STALL_BOOST_ENC 2         // エンコーダがこれ以下(止まっている)なら出力を 100 にする
 #define STALL_BOOST_MIN_COURSE 300 // スタート直後は対象外
 // 右レーンチェンジの旋回(pattern 55)の終わり: 進んだ距離 LANE_TURN_COUNT_RIGHT カウント以上(最短 LANE_TURN_MIN_MS、最長 LANE_TURN_MAX_MS)
 #define LANE_TURN_COUNT_RIGHT 90 // 115 から(電池を替えたら右レーンチェンジが曲がりすぎた。実車所見)。時間 100ms で進んだ距離の中央値は 111〜122
 #define LANE_TURN_MIN_MS 60
 #define LANE_TURN_MAX_MS 250
-#define LANE_TURN_MOVED_MIN 40       // 時間切れで終わるのに必要な、旋回中に進んだ距離(カウント)
+#define CRANK_DETECT_MIN_COUNT 150   // 23 に入ってから、クランクの印を判定し始めるまでに進む距離(カウント)
+#define LANE_TURN_MOVED_MIN 90 // 40 から(止まって旋回に入った件が 72 カウントしか進まず終わったため。data0026@行 498)。      // 時間切れで終わるのに必要な、旋回中に進んだ距離(カウント)
 #define LANE_TURN_MAX_STALL_MS 700   // 止まったままのときの最長
 #define LANE_TURN_STALL_MS 80        // 旋回に入って止まったまま、これだけたったら左モータを 100% にする
 #define NORMAL_MAX_POWER 84 // 85 から(出力の振れ幅を少し狭める)。その前は 78 から(PI 制御で電池が弱いときに出力を上げる余地を作る。速すぎるときは積分が下げる)。その前は 78// 73 から(新しい電池で速度が遅いと感じたため。実車所見)。その前は 76 から 73 に下げた。
@@ -400,6 +403,8 @@ volatile int laneTurnStartCount; // 右レーンチェンジの旋回(pattern 55
 volatile bool laneTurnDone;
 volatile int crankRightMs = CRANK_RIGHT_MS;
 volatile int crankRightEndFrames;
+volatile bool stallWasLow;   // 直前まで止まっていたか(再発進の加速を抑えるため)
+volatile int stallReleaseMs; // 動き出してからの、出力を抑える残り時間(ms)
 volatile float speedIntegral; // 通常トレースの速度制御(PI)の積分(%)
 volatile int crankLeftEndMs; // 右クランク(41)の継続時間(入口の速度で変える)
 volatile int crankScoreLeft;  // pattern 23 の間に見えた左側の線の最大画素数(クランクの向きの判定用)
@@ -1531,6 +1536,28 @@ void intTimer(void)
         {
             motorSpeed = MAX_MOTOR_POWER;
         }
+        // 止まって出力を上げていた車が動き出した直後は、トルクがたまっているぶん一気に加速する(出力 40〜60% でも
+        // エンコーダが 6 から 30 まで 8 フレームで上がる。ログ data0026@行 470〜477)。
+        // 動き出してから STALL_RELEASE_MS の間は、出力を STALL_RELEASE_CAP 以下にして、加速のしすぎを抑える
+        // (巡航の速度は変えない)
+        if ((int)encoder.getCnt() <= STALL_BOOST_ENC)
+        {
+            stallWasLow = true;
+            stallReleaseMs = 0;
+        }
+        else if (stallWasLow)
+        {
+            stallWasLow = false;
+            stallReleaseMs = STALL_RELEASE_MS;
+        }
+        if (stallReleaseMs > 0)
+        {
+            stallReleaseMs--;
+            if (motorSpeed > STALL_RELEASE_CAP)
+            {
+                motorSpeed = STALL_RELEASE_CAP;
+            }
+        }
         // 通常トレースの出力の上限(実車所見: 速度が出すぎる。100% まで上げない)。止まっている間の引き上げと
         // 速度の補正の上げ幅も、この上限までにする
         // 坂を上って速度が目標より UPHILL_START_DEFICIT 以上落ちたときは、落ちたぶん × UPHILL_GAIN だけ上限を上げる
@@ -1611,6 +1638,14 @@ void intTimer(void)
         // 孤立した山(lineHalf)でも受け付ける。右クランクは従来どおり
         crankLeft = (lineflag_left || lineHalf(true)) && (!lineflag_right || crankScoreLeft >= crankScoreRight);
         crankRight = lineflag_right && (!lineflag_left || crankScoreRight > crankScoreLeft);
+        // 23 に入ってから CRANK_DETECT_MIN_COUNT カウント進むまでは、クランクの印を判定しない。クロスの線の上で
+        // 止まった車が、クロスの線そのもの(左右とも 27)を印と取り違えて、すぐ左クランクに入った
+        // (ログ data0026@行 698〜699: 23 に入って 1 フレーム、進んだ距離 0)。印は、クロスの 480〜700 カウント先にある
+        if (encoder.getTotalCount() < CRANK_DETECT_MIN_COUNT)
+        {
+            crankLeft = false;
+            crankRight = false;
+        }
         if (crankLeft)
         {
             // while (1) {
