@@ -1336,7 +1336,7 @@ void intTimer(void)
                 laneMotorPowerRight = -20;
                 // pattern 55 は laneMotorPowerRight ではなく laneCounterMotorPowerRight を使う(従来は未代入で 0)。
                 // もう少し曲げたいため、右輪を少し逆転させる(-10)
-                laneCounterMotorPowerRight = -10;
+                laneCounterMotorPowerRight = -15; // -10 から(右レーンにまだ乗れないときがあるため。実車所見)
             }
             if (lineHalf(true) && (lineflag_right || lineBlankMs < LINE_BLANK_MAX_MS || lineBarClear(true)))
             {
@@ -1485,8 +1485,9 @@ void intTimer(void)
             led_m(100, 0, 1, 1);
             // 右クランクが曲がらない走行があった(ログ data0004: 出口後もラインが右の x=131 に残り、
             // 車が止まった。ほかの4回は出口で中央に戻る)。舵を -22 から -24 に、右輪を -90 から -100 にした
-            handle(-24);
-            motor(100, -100);
+            // 内側に落ちるため(実車所見)、舵を -24 から -21、右モータを -100 から -92 にする
+            handle(-21);
+            motor(100, -92);
             pattern = 41;
             // 入口の速度で旋回を短くする変更は戻した(実車所見: 減速しすぎ)。410ms 固定
             crankRightMs = CRANK_RIGHT_MS;
