@@ -108,9 +108,19 @@
 // 下り坂の減速(pattern 11)。エンコーダ値が DOWNHILL_ENC を超えると、超えたぶん × DOWNHILL_GAIN %
 // だけ出力を下げる(最小 DOWNHILL_MIN_POWER %)
 #define CROSS_STEER_GAIN 0.3 // クロス後(22, 23)の舵のゲイン(0.2 から)
-#define DOWNHILL_ENC 22 // 25 から(下り坂でブレーキ。実車所見)。その前は 26 から(下りが速くなったため、もう少しブレーキをかける。実車所見)。その前は// 28 から(実車所見: 下りで少しブレーキをかける)。その前は 33 から(充電が多いと速すぎるため。実車所見)
+// 通常トレース(pattern 11)の出力を、昼前の版(39c0f6c)と同じ「固定の基本出力 + 下り坂の減速だけ」にする(1)。
+// 昼前の版が一番良かった(実車所見)。速度制御(PI)・上り坂の上限・出力の上限は、0 にすると有効になる。
+// 昼前の版は基本出力 88、下り坂 33/2/70。そこから速度を少し下げて、基本出力 82、下り坂 30/2/70 にする
+#define NOON_NORMAL_TRACE 1
+#if NOON_NORMAL_TRACE
+#define DOWNHILL_ENC 30
+#define DOWNHILL_GAIN 2
+#define DOWNHILL_MIN_POWER 70
+#else
+#define DOWNHILL_ENC 22// 25 から(下り坂でブレーキ。実車所見)。その前は 26 から(下りが速くなったため、もう少しブレーキをかける。実車所見)。その前は// 28 から(実車所見: 下りで少しブレーキをかける)。その前は 33 から(充電が多いと速すぎるため。実車所見)
 #define DOWNHILL_GAIN 8       // 6 から(下り坂でブレーキ。実車所見)
 #define DOWNHILL_MIN_POWER 52 // 40 から(ブレーキが強すぎて速度が急に落ちるため。下り坂のブレーキは残す)。その前は 48 から
+#endif
 
 // カーブの減速(pattern 11)。|allDeviation[23]| が CURVE_SLOW_DEV を超えると、超えたぶん ×
 // CURVE_SLOW_RATE_PERCENT % だけ出力を下げる(最小 CURVE_SLOW_MIN_POWER)。速度が CURVE_SLOW_ENC を超えて
@@ -1453,6 +1463,7 @@ void intTimer(void)
                 motorSpeed = DOWNHILL_MIN_POWER;
             }
         }
+#if !NOON_NORMAL_TRACE
         // 充電の状態(電池の電圧)で同じ出力でも速度が大きく変わる(ログ data0099 と data0100 は同じプログラムで、
         // エンコーダ平均 22.5 と 12.6)。動いているときは、エンコーダが目標 SPEED_TARGET_ENC になるように、
         // 出力を基本出力から (目標 - 実測) × SPEED_FB_GAIN だけ補正する(電池が弱くて遅ければ上げ、強くて速ければ下げる)
@@ -1502,6 +1513,7 @@ void intTimer(void)
                 motorSpeed = speedFb; // 下り坂の減速より強いときだけ
             }
         }
+#endif
         {
             int curveAbsDev = abs(allDeviation[23]);
             if (curveAbsDev > CURVE_SLOW_DEV)
@@ -1529,6 +1541,7 @@ void intTimer(void)
         {
             motorSpeed = STALL_BOOST_POWER; // 100 だと再発進で急加速して目標を大きく超えるため 85
         }
+#if !NOON_NORMAL_TRACE
         // 通常トレースの出力の上限(実車所見: 速度が出すぎる。100% まで上げない)。止まっている間の引き上げと
         // 速度の補正の上げ幅も、この上限までにする
         // 坂を上って速度が目標より UPHILL_START_DEFICIT 以上落ちたときは、落ちたぶん × UPHILL_GAIN だけ上限を上げる
@@ -1549,6 +1562,7 @@ void intTimer(void)
                 motorSpeed = maxPower;
             }
         }
+#endif
         motor(motorSpeed, motorSpeed);
         // ゲイン: 0.28 だとカーブで大きくずれ(|d23|>40 が17%)、0.35 だと蛇行が増えた(舵の符号反転が
         // 0.3回/秒 から 0.5〜1.4回/秒、ログ data0001〜0006)。中間の 0.31 にしたが、実車でまだ
