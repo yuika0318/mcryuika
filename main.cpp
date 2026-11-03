@@ -69,7 +69,7 @@
 #define LANE_HALF_MAX_DEV 22
 
 // 右レーンチェンジの、ハーフライン読み飛ばしのあと(pattern 54)にハンドル 0 で直進する時間(ms)
-#define LANE_STRAIGHT_RIGHT_MS 15
+#define LANE_STRAIGHT_RIGHT_MS 5 // 15 から(曲がりに入るのが遅いため。実車所見)
 
 // クロスライン後(pattern 22, 23)に、車がほぼ止まっていたら出力を上げて動かす
 #define CRANK_STALL_MS 150
@@ -1124,7 +1124,8 @@ void intTimer(void)
         // ハーフライン検出後(52〜54)は、検出の行を LANE_ROW_DOWN だけ下げる(手前の行にする)。上げたままだと、
         // 奥のセンターラインに吸われて、レーンチェンジがきれいにならない(先輩のアドバイス)
         if(pattern<=4)createLineFlag(18);
-        else if(pattern == 53 || pattern == 54)createLineFlag(24 + LANE_ROW_DOWN); // 52 は従来の行のまま(52 からクロス 22 へ進む判定を変えない)
+        // 53・54 の検出の行・中心線の行は、元の行(24, 25)に戻した。手前の行(36, 37)で中心線が切れたかを見ると、
+        // 切れたと判定されるのが遅れ、曲がりに入るのが遅い(実車所見)。偏差の行(舵)だけ下げたままにする
         else createLineFlag(24); // ラインを検出する行数)
                             // }
         createHandleVal();
@@ -2484,7 +2485,6 @@ void createLineFlag(int rowNum)
     volatile int centerWidth = 40;    // 中心線があるかの検出に中心から何列のデータを使うか指定(中心線の幅数)
 
     if(pattern<=4)centerRowNum = 18;
-    else if(pattern == 53 || pattern == 54)centerRowNum = 25 + LANE_ROW_DOWN; // ハーフラインを読み飛ばしたあとは中心線の行も下げる
     else centerRowNum = 25; // ラインを検出する行数
 
     volatile int brightnessThreshold = 0; // 明るさの閾値明るさは255段階になっていて閾値より下の値が来ていた場合は切り捨てる
