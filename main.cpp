@@ -227,6 +227,7 @@ volatile int msd_handle, msd_l, msd_r;
 //------------------------------------------------------------------//
 volatile int motorSpeed;  // モーター出力指示の変数
 volatile int lineRunLeft = 0, lineRunRight = 0, lineRunCross = 0; // 左/右/クロス判定が続いているフレーム数
+volatile int logRawFlags = 0, logLeftCount = 0, logRightCount = 0, logUphillBoost = 0; // ログ専用
 volatile int motorTarget; // エンコーダーのモーター目標速度
 volatile int motorAcsel;  // モーターのアクセルパワー
 volatile int motorBreake; // モーターのブレーキパワー
@@ -306,6 +307,13 @@ typedef struct
     // int senn(int linegyou)関数内で直接取得
     // ログ取得用(生データ)
     signed int imageData0[160]; // 白線検出時に使用する生データ
+    // 以下は列の位置を変えないよう、画像データのあとに足したログ(列 173 以降)
+    signed int rawFlags;     // 3 フレーム連続の判定を通す前の左/クロス/右(ビット 0/1/2)
+    signed int runLeft;      // 左判定が続いているフレーム数
+    signed int runRight;     // 右判定が続いているフレーム数
+    signed int countLeft;    // 左側の明るい画素数(27 中)
+    signed int countRight;   // 右側の明るい画素数(27 中)
+    signed int uphillBoost;  // 上り坂の引き上げ量(出力 - 82)
     // signed int imageData1[160]; // 白線検出時に使用する生データ
 
     // signed int imageData2[160]; // 白線検出時に使用する生データ
@@ -603,6 +611,9 @@ int main(void)
                 {
                     fprintf(fp, "%d,", log_data[i].imageData0[t]);
                 }
+                fprintf(fp, "%d,%d,%d,%d,%d,%d,",
+                        log_data[i].rawFlags, log_data[i].runLeft, log_data[i].runRight,
+                        log_data[i].countLeft, log_data[i].countRight, log_data[i].uphillBoost);
 
                 fprintf(fp, "\n");
 
@@ -969,6 +980,7 @@ void intTimer(void)
         // 坂の上り口・下り口は、カメラの向きが変わって 1 フレームだけ全幅が明るくなり、ハーフライン/クロスを
         // 誤検出する(実車 data0037)。通常トレース(11)では、同じ判定が LINE_CONFIRM_FRAMES フレーム続き、
         // かつ止まっていない(エンコーダ >= UPHILL_STALL_ENC)ときだけ検出として扱う
+        logRawFlags = (lineflag_left ? 1 : 0) | (lineflag_cross ? 2 : 0) | (lineflag_right ? 4 : 0);
         lineRunLeft = lineflag_left ? lineRunLeft + 1 : 0;
         lineRunRight = lineflag_right ? lineRunRight + 1 : 0;
         lineRunCross = lineflag_cross ? lineRunCross + 1 : 0;
@@ -1011,6 +1023,12 @@ void intTimer(void)
             log_data[log_no].flagS = lineflag_center; // センターライン検出フラグを作ったら追加
 
             log_data[log_no].total = encoder.getTotalCount();
+            log_data[log_no].rawFlags = logRawFlags;
+            log_data[log_no].runLeft = lineRunLeft;
+            log_data[log_no].runRight = lineRunRight;
+            log_data[log_no].countLeft = logLeftCount;
+            log_data[log_no].countRight = logRightCount;
+            log_data[log_no].uphillBoost = logUphillBoost;
             for (int i = 0; i < 160; i++)
             {
                 log_data[log_no].imageData0[i] = getImage(i, 60);
@@ -1225,6 +1243,7 @@ void intTimer(void)
         {
             motorSpeed = motorNul;
         }
+        logUphillBoost = motorSpeed - motorAcsel;
         motor(motorSpeed, motorSpeed);
         myHandleVal = allDeviation[23] * 0.288;
         handle(myHandleVal);
@@ -2037,6 +2056,8 @@ void createLineFlag(int rowNum)
         }
     }
 
+    logLeftCount = leftCount;   // ログ用: 閾値を決めるための左右の明るい画素数
+    logRightCount = rightCount;
     if (rightCount > crossCountThreshold / 2)
     {
         lineflag_right = true;
