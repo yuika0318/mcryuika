@@ -87,6 +87,9 @@
 // (左右それぞれ 27 画素のうち 26 画素超が必要だった条件を、HALF_LINE_LOOSEN 分だけ緩める)
 #define HALF_LINE_LOOSEN 4
 
+// 通常トレースでハーフライン/クロスを検出として扱うのに必要な、連続フレーム数(1 フレーム約 17ms)
+#define LINE_CONFIRM_FRAMES 3
+
 #define UPHILL_ENC_TH 18
 #define UPHILL_STALL_ENC 3
 #define UPHILL_HANDLE_MAX 8
@@ -223,6 +226,7 @@ volatile int msd_handle, msd_l, msd_r;
 // ここから自作のグローバル変数を追加
 //------------------------------------------------------------------//
 volatile int motorSpeed;  // モーター出力指示の変数
+volatile int lineRunLeft = 0, lineRunRight = 0, lineRunCross = 0; // 左/右/クロス判定が続いているフレーム数
 volatile int motorTarget; // エンコーダーのモーター目標速度
 volatile int motorAcsel;  // モーターのアクセルパワー
 volatile int motorBreake; // モーターのブレーキパワー
@@ -961,6 +965,23 @@ void intTimer(void)
         else if(pattern == 53 || pattern == 54)createLineFlag(24 + LANE_ROW_DOWN);
         else createLineFlag(24); // ラインを検出する行数)
                             // }
+
+        // 坂の上り口・下り口は、カメラの向きが変わって 1 フレームだけ全幅が明るくなり、ハーフライン/クロスを
+        // 誤検出する(実車 data0037)。通常トレース(11)では、同じ判定が LINE_CONFIRM_FRAMES フレーム続き、
+        // かつ止まっていない(エンコーダ >= UPHILL_STALL_ENC)ときだけ検出として扱う
+        lineRunLeft = lineflag_left ? lineRunLeft + 1 : 0;
+        lineRunRight = lineflag_right ? lineRunRight + 1 : 0;
+        lineRunCross = lineflag_cross ? lineRunCross + 1 : 0;
+        if (pattern == 11)
+        {
+            bool lineStopped = encoder.getCnt() < UPHILL_STALL_ENC;
+            if (lineRunLeft < LINE_CONFIRM_FRAMES || lineStopped)
+                lineflag_left = false;
+            if (lineRunRight < LINE_CONFIRM_FRAMES || lineStopped)
+                lineflag_right = false;
+            if (lineRunCross < LINE_CONFIRM_FRAMES || lineStopped)
+                lineflag_cross = false;
+        }
         createHandleVal();
 
         break;
