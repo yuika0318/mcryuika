@@ -78,6 +78,12 @@
 
 #define MAX_MOTOR_POWER 100
 
+// 上り坂の出力の引き上げ(通常トレース pattern 11)。目標エンコーダ値 65 より
+// UPHILL_START_DEFICIT 以上遅れたら、遅れ 1 につき UPHILL_GAIN/10 %ずつ出力を足す
+#define UPHILL_START_DEFICIT 8
+#define UPHILL_GAIN 15
+#define UPHILL_MAX_POWER 100
+
 //------------------------------------------------------------------//
 // Constructor
 //------------------------------------------------------------------//
@@ -1163,6 +1169,17 @@ void intTimer(void)
         if (motorTarget >= encoder.getCnt()) // 加速用制御
         {
             motorSpeed = motorAcsel;
+            // 上り坂: 目標より大きく遅れているときは、遅れた分だけ出力を足して速度を保つ
+            // (固定出力のままだと坂で速度が落ちたまま戻らない)
+            int uphillDeficit = motorTarget - encoder.getCnt();
+            if (uphillDeficit > UPHILL_START_DEFICIT)
+            {
+                motorSpeed = motorAcsel + (uphillDeficit - UPHILL_START_DEFICIT) * UPHILL_GAIN / 10;
+                if (motorSpeed > UPHILL_MAX_POWER)
+                {
+                    motorSpeed = UPHILL_MAX_POWER;
+                }
+            }
         }
         else if (motorTarget <= encoder.getCnt()) // 減速制御用
         {
