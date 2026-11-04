@@ -36,108 +36,6 @@
 // 値を足すと右　減らすと左
 // 3100
 #define HANDLE_STEP 18 // 1 degree value
-// 舵角の上限(左右とも)。コード中で使う最大は crankHandleVal の 27、偏差×ゲインの最大は
-// 画像の半幅 80 × 0.32 = 25.6(pattern 52)なので、それらを切らない 30 とする。
-// このとき PWM のパルス幅は 1.07ms〜1.59ms(中心 1.33ms)で、サーボの一般的な範囲に収まる
-#define HANDLE_MAX_ANGLE 30
-
-// 走行終了(pattern 101)にする走行距離(エンコーダのカウント)。走行開始時に 0 から数える。
-// 完走ログ(data0007)の合計は約 33,800(エンコーダ値は端数切り捨てのため実際は 35,000 前後)で、
-// 最後のクランクの約 800 カウント後が終点。その手前の 34,000 とする
-// ※推定値。ログの course 列(実測)を見て調整する
-// ログの自動終了の距離。34000 だと、最後の右レーンチェンジの途中(走行距離 34253)で止まってしまった
-// (ログ data0007)ため、45000 に延ばした(ボタンで止めるまでログを取る目安)
-#define COURSE_END_COUNT 45000
-
-// ライン検出の明るさ閾値の下限(pattern 5 以降)。暗い画像での誤検知を防ぐ
-// 根拠: ログ data0011 で、最大輝度が 200 未満なのにフラグが立った47行のうち44行は、左クランク後の
-// 暗い区間(35.6〜39秒、最大輝度 39〜171)で、そこでハーフラインを誤検知して 53 がタイムアウトした。
-// 本物のハーフラインはすべて最大輝度 255(閾値 239)だった
-#define LINE_BRIGHTNESS_MIN 200
-
-// ハーフライン・クロスライン検出を受け付ける偏差 |allDeviation[23]| の上限(pattern 11)
-#define HALFLINE_MAX_DEV 50
-
-// 片側ハーフラインを受け付けない lineBlankMs の下限(ms)と上限(ms)。本物は 0 だった
-#define LINE_BLANK_MAX_MS 100
-
-// ハーフライン検出後に、偏差の行(52, 53)と、検出の行・中心線の行(53, 54)を下げる(手前にする)行数。
-// 52 の検出の行は変えない(クロスの検出に影響させないため。実車所見)
-#define LANE_ROW_DOWN 12
-
-// 片側ハーフライン(レーンチェンジ)を受け付ける |d23| の上限。HALFLINE_MAX_DEV(50)より厳しくする
-#define LANE_HALF_MAX_DEV 22
-
-// 右レーンチェンジの、ハーフライン読み飛ばしのあと(pattern 54)にハンドル 0 で直進する時間(ms)
-#define LANE_STRAIGHT_RIGHT_MS 0 // 5 から(手前の行で中心線が切れたのを見るぶん、曲がりに入るのが遅れないように 0 にする)。その前は 15 から(曲がりに入るのが遅いため。実車所見)
-
-// クロスライン後(pattern 22, 23)に、車がほぼ止まっていたら出力を上げて動かす
-#define CRANK_STALL_MS 150
-#define CRANK_STALL_POWER 85
-
-// 片側ハーフラインの「孤立した山」による検出(lineHalf)。検出の行(24〜27)の合算が基準の 26 に届かなくても、
-// 縦方向 6 行のうち手前の行を除く 5 行のどれかが SHARP_PEAK 以上で、両隣の行より SHARP_DIFF 以上高ければ横線と見なす
-// (ログ data0089@行 917〜924: 右ハーフラインが 23〜25 止まりで見逃された。隣の行は 7〜14)
-#define SHARP_PEAK 23    // 25 から戻す。検出の行以降(添え字 2 以降)に限るので坂下・クロス手前の誤検出は減る。
-                         // 本物の右ハーフラインの山が 23〜24 のことがある(ログ data0091@行 901、data0096@行 571、data0097@行 450)
-#define SHARP_DIFF 8
-#define SHARP_MAX_DEV 10 // 8 から(ログ data0091@行 897 の d23 が 7〜9 で境目だったため)。その前は 15 から。孤立した山を使う |d23| の上限(本物の検出時は 1〜5)。坂下は偏差が大きい
-#define SHARP_DIM_MAX 213 // 最大輝度がこれ未満のフレームでは使わない
-
-// 左クランク(pattern 31)の継続時間(ms)。最長 440、新しい線が正面に見え続けたら最短 330 以降で終わる
-#define CRANK_LEFT_MS 440
-#define CRANK_LEFT_MIN_MS 330
-#define CRANK_LEFT_END_DEV 12
-// 右クランク(pattern 41)の継続時間(ms)
-#define CRANK_RIGHT_MS 410
-// 線が正面に見えても、これ未満では終わらない。200 だと、新しい線が見えた最初のフレーム(283ms)で終わって
-// 曲がり足りず、外に落ちた(ログ data0006: 出口の偏差が -49, -40)。410ms で終わった data0007 は +8〜+30 と
-// 少し曲がりすぎ。その間の 340ms を最短にする
-#define CRANK_RIGHT_MIN_MS 340
-#define CRANK_RIGHT_END_DEV 12   // 新しい線がこの偏差以内に見え続けたら旋回を終える
-#define CRANK_RIGHT_END_HOLD_MS 40 // 線が見え続ける時間(ms。約2フレーム)
-#define LINE_BLANK_CAP_MS 600
-
-// レーンチェンジ中の速度維持(pattern 52, 53)。上りなどで速度が落ちて止まると、旋回しても
-// 曲がれない(ログ data0006: 52 でエンコーダ 23 -> 0、旋回(55)の間も 0 のまま)。
-// エンコーダ値が LANE_HOLD_TARGET を下回った分だけ出力を足す。速いときは基本出力のまま
-#define LANE_HOLD_TARGET 14
-#define LANE_HOLD_GAIN 3
-#define LANE_HOLD_MAX 85
-
-// 下り坂の減速(pattern 11)。エンコーダ値が DOWNHILL_ENC を超えると、超えたぶん × DOWNHILL_GAIN %
-// だけ出力を下げる(最小 DOWNHILL_MIN_POWER %)
-#define CROSS_STEER_GAIN 0.3 // クロス後(22, 23)の舵のゲイン(0.2 から)
-#define DOWNHILL_ENC 25 // 26 から(下りが速くなったため、もう少しブレーキをかける。実車所見)。その前は// 28 から(実車所見: 下りで少しブレーキをかける)。その前は 33 から(充電が多いと速すぎるため。実車所見)
-#define DOWNHILL_GAIN 6       // 4 から(下りが速くなったため。実車所見)
-#define DOWNHILL_MIN_POWER 48 // 56 から
-
-// カーブの減速(pattern 11)。|allDeviation[23]| が CURVE_SLOW_DEV を超えると、超えたぶん ×
-// CURVE_SLOW_RATE_PERCENT % だけ出力を下げる(最小 CURVE_SLOW_MIN_POWER)。速度が CURVE_SLOW_ENC を超えて
-// いるときは、超えたぶん × CURVE_SLOW_ENC_GAIN をさらに下げる(昼前の版にカーブの速度を落とす分だけ足した。実車所見)
-#define STALL_BOOST_ENC 2          // エンコーダがこれ以下(止まっている)なら出力を 100 にする
-#define STALL_BOOST_MIN_COURSE 300 // スタート直後は対象外
-// 右レーンチェンジの旋回(pattern 55)の終わり: 進んだ距離 LANE_TURN_COUNT_RIGHT カウント以上(最短 LANE_TURN_MIN_MS、最長 LANE_TURN_MAX_MS)
-#define LANE_TURN_COUNT_RIGHT 90 // 115 から(電池を替えたら右レーンチェンジが曲がりすぎた。実車所見)。時間 100ms で進んだ距離の中央値は 111〜122
-#define LANE_TURN_MIN_MS 60
-#define LANE_TURN_MAX_MS 250
-#define NORMAL_MAX_POWER 85 // 78 から(PI 制御で電池が弱いときに出力を上げる余地を作る。速すぎるときは積分が下げる)。その前は 78// 73 から(新しい電池で速度が遅いと感じたため。実車所見)。その前は 76 から 73 に下げた。
-//#define NORMAL_MAX_POWER_OLD 73  // 通常トレース(pattern 11)の出力の上限(%)。76 から(実車所見: 通常を少しだけ下げる)。その前は 70 から
-#define UPHILL_START_DEFICIT 3 // 4 から(上り坂の速度が遅いため、早めに上限を上げる。実車所見)。// 目標より速度がこれ以上落ちたら、上り坂とみなして上限を上げる
-#define UPHILL_GAIN 5          // 3 から。落ちたぶん × この値(%)だけ上限を上げる
-#define UPHILL_MAX_POWER 95    // 90 から。上り坂の出力の上限(%)
-#define SPEED_TARGET_ENC 25 // 27 から(電池を替えたら速すぎたため PI 制御で合わせる。完走したログ data0008/0009 の平均は 25〜26)。その前は 27 // 23 から// 23 から(新しい電池で遅いと感じたため。完走したログ data0008/0009 の平均 25〜26 より少し速く)。その前は 24 から(通常を少しだけ下げる。実車所見)。その前は 22 から(通常をもう少し上げる)。 // 通常トレースのエンコーダの目標(基本出力 82 のときの平均 22.5 が完走した ログ data0099)
-#define SPEED_BASE_POWER 72   // 速度制御の基本出力(%)。エンコーダの目標との差で、これに足し引きする
-#define SPEED_KI 0.004f       // 積分のゲイン(%/ms/エンコーダ 1)。差 5 で約 20%/秒
-#define SPEED_INT_MAX 35.0f   // 積分の上限(±%)
-#define SPEED_FB_GAIN 2       // 目標との差 1 あたりの出力の補正(%)
-#define SPEED_FB_GAIN_FAST 2 // 3 から戻す(目標を超えたぶんの補正が強く、速度が目標より上がりにくかった)。 // 目標より速いときの補正(%/エンコーダ 1)。電池を替えて速くなったときに出力を下げる
-#define SPEED_FB_MIN_POWER 45 // 補正で下げる下限。60 から(電圧が高いと 60% でも速すぎるため)
-#define CURVE_SLOW_DEV 25
-#define CURVE_SLOW_RATE_PERCENT 40
-#define CURVE_SLOW_MIN_POWER 64
-#define CURVE_SLOW_ENC 24
-#define CURVE_SLOW_ENC_GAIN 2
 
 //------------------------------------------------------------------//
 // マスク値設定 ×：マスクあり(無効)　○：マスク無し(有効)
@@ -228,11 +126,7 @@ int check_leftline(void);
 void led_out(int led);
 unsigned char pushsw_get(void);
 void motor(int accele_l, int accele_r);
-bool lineBarClear(bool leftSide);
-bool lineShapeOK(bool leftSide);
-bool lineHalf(bool leftSide);
 void handle(int angle);
-int laneHoldPower(int basePower);
 unsigned char dipsw_get(void);
 unsigned char shikiichi_henkan(int gyou, int s, int sa);
 char getImage(int ix, int iy);
@@ -374,35 +268,6 @@ volatile bool resetFlag = true;
 
 volatile int minIndex;
 
-// ログ用: createLineFlag の検出内容(ハーフライン・クロスラインの閾値調整のデータ収集)
-#define LINE_DBG_IMAGE_N 54  // 左右ライン検出に使う画素数(中心 ±27。crosslineWidth 55 / 2)
-#define LINE_DBG_CENTER_N 40 // 中心線検出に使う画素数(centerWidth 40)
-volatile int lineDbgRow;      // 検出に使った行(先頭行。4行分の最大値を使う)
-volatile int lineDbgMax;      // 4行分の最大輝度
-volatile int lineDbgThr;      // 明るさの閾値(最大輝度 × 倍率)
-volatile int lineDbgLeft;     // 左側で閾値を超えた画素数
-volatile int lineDbgRight;    // 右側で閾値を超えた画素数
-volatile int lineDbgCenter;   // 中心線で閾値を超えた画素数
-volatile int lineDbgCrossThr; // 左右の判定基準(この半分を超えると検出)
-// 縦方向の広がり(横線と、カーブの白い線を区別するための調査用)。各行で、左右の窓の中で
-// 閾値を超えた画素数を数える。横線なら1〜2行に集中し、斜めの線なら多くの行に出るはず
-#define LINE_DBG_ROWS 6
-volatile unsigned char lineDbgRowLeft[LINE_DBG_ROWS];
-volatile unsigned char lineDbgRowRight[LINE_DBG_ROWS];
-// ライン(中心線を含む白)を見失っていた時間の目安。見失い中の片側ハーフライン検出を無視するのに使う
-volatile int lineBlankMs;
-volatile int crankStallMs; // pattern 22, 23 で、車がほぼ止まっている時間(ms)
-volatile int laneTurnStartCount; // 右レーンチェンジの旋回(pattern 55)を始めたときの走行距離
-volatile bool laneTurnDone;
-volatile int crankRightMs = CRANK_RIGHT_MS;
-volatile int crankRightEndFrames;
-volatile float speedIntegral; // 通常トレースの速度制御(PI)の積分(%)
-volatile int crankLeftEndMs; // 右クランク(41)の継続時間(入口の速度で変える)
-volatile int crankScoreLeft;  // pattern 23 の間に見えた左側の線の最大画素数(クランクの向きの判定用)
-volatile int crankScoreRight; // 同、右側
-volatile unsigned char lineDbgImage[LINE_DBG_IMAGE_N];
-volatile unsigned char lineDbgCenterData[LINE_DBG_CENTER_N];
-
 typedef struct
 {
     unsigned int cnt_msdwritetime;
@@ -418,22 +283,6 @@ typedef struct
     signed int flagR;
     signed int flagS;
     signed int total;
-    signed int dev20; // 操舵に使う行の偏差(pattern 22,23 は 20 行目)
-    signed int dev23; // (pattern 11 は 23 行目)
-    signed int dev28; // (pattern 52,53 は 28 行目)
-    signed int course; // 走行開始からの走行距離(COURSE_END_COUNT の調整用)
-    signed int accel;  // エンコーダの変化量(同じ出力での坂の目安)
-    signed int lineRow;
-    signed int lineMax;
-    signed int lineThr;
-    signed int lineLeft;
-    signed int lineRight;
-    signed int lineCenter;
-    signed int lineCrossThr;
-    unsigned char rowLeft[LINE_DBG_ROWS];  // 縦方向の広がり(左)
-    unsigned char rowRight[LINE_DBG_ROWS]; // 同(右)
-    unsigned char lineImage[LINE_DBG_IMAGE_N];
-    unsigned char lineCenterData[LINE_DBG_CENTER_N];
 
     // int senn(int linegyou)関数内で直接取得
     // ログ取得用(生データ)
@@ -700,18 +549,20 @@ int main(void)
                 fclose(fp);
             }
             sprintf(moji_work, "/storage/data%04d.csv", i);
-            bool saveOk = false; // SD に書き込めたか
-            if ((fp = fopen(moji_work, "w")) != NULL)
+            // 【修正③】ファイルが開けないときはマゼンタ点滅で止める
+            if ((fp = fopen(moji_work, "w")) == NULL)
             {
-                saveOk = true;
-                fprintf(fp, "Log %d\n", i);
+                while (true)
+                {
+                    led_m(50, 1, 0, 1);
+                }
             }
+            fprintf(fp, "Log %d\n", i);
 
-            // fopen に失敗(SD 未挿入など)すると fp が NULL のため、書き込みは行わない
-            for (unsigned int i = 0; saveOk && i < log_no; i++)
+            for (unsigned int i = 0; i < log_no; i++)
             {
-                // 末尾の「,」がないと total と画像データの先頭値がつながって CSV の列がずれる
-                fprintf(fp, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,",
+                // 【修正④】最後に "," を追加（totalとimageData0[0]がくっつかないように）
+                fprintf(fp, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,",
                         log_data[i].cnt_msdwritetime,
                         log_data[i].pattern,
                         log_data[i].convertBCD,
@@ -724,29 +575,7 @@ int main(void)
                         log_data[i].flagK,
                         log_data[i].flagR,
                         log_data[i].flagS,
-                        log_data[i].total,
-                        log_data[i].dev20,
-                        log_data[i].dev23,
-                        log_data[i].dev28,
-                        log_data[i].course,
-                        log_data[i].accel,
-                        log_data[i].lineRow,
-                        log_data[i].lineMax,
-                        log_data[i].lineThr,
-                        log_data[i].lineLeft,
-                        log_data[i].lineRight,
-                        log_data[i].lineCenter,
-                        log_data[i].lineCrossThr);
-
-                // 検出に使った画素(左右ライン→中心線の順)
-                for (int t = 0; t < LINE_DBG_IMAGE_N; t++)
-                {
-                    fprintf(fp, "%d,", log_data[i].lineImage[t]);
-                }
-                for (int t = 0; t < LINE_DBG_CENTER_N; t++)
-                {
-                    fprintf(fp, "%d,", log_data[i].lineCenterData[t]);
-                }
+                        log_data[i].total);
 
                 // ログ取得用(生データ)
                 // for (int u = 0; u < 3; u++)
@@ -754,16 +583,6 @@ int main(void)
                 for (int t = 0; t < 160; t++)
                 {
                     fprintf(fp, "%d,", log_data[i].imageData0[t]);
-                }
-
-                // 縦方向の広がり(行 8,16,24,32,40,48 の左→右の順)。列位置を変えないよう末尾に追加
-                for (int t = 0; t < LINE_DBG_ROWS; t++)
-                {
-                    fprintf(fp, "%d,", log_data[i].rowLeft[t]);
-                }
-                for (int t = 0; t < LINE_DBG_ROWS; t++)
-                {
-                    fprintf(fp, "%d,", log_data[i].rowRight[t]);
                 }
 
                 fprintf(fp, "\n");
@@ -777,14 +596,10 @@ int main(void)
             // //                convertBCD_CharToLong(sensor_inp(0xff)), msd_handle, ALL_hennsa[45],
             // //                encoder.getCnt(), msd_l, msd_r);
             // //    }
-            if (saveOk)
-            {
-                fclose(fp); // fcloseしないと保存されない
-            }
+            fclose(fp); // fcloseしないと保存されない
             while (true)
             {
-                // 保存成功→青色点灯、保存失敗→赤色点灯
-                led_m(50, saveOk ? 0 : 1, 0, saveOk ? 1 : 0);
+                led_m(50, 0, 0, 1); // スタートバーセットOK状態→緑色点灯
             }
         }
     }
@@ -1070,7 +885,6 @@ void intTimer(void)
     static int counter = 0; // Only variable for image process
     unsigned char b;
     int myHandleVal;
-    bool crankLeft, crankRight; // pattern 23 のクランクの向き(switch 内で宣言できないためここで宣言)
 
     cnt1++;
     cnt_msdwritetime++;
@@ -1126,12 +940,7 @@ void intTimer(void)
         // }
         // else
         // {
-        // ハーフライン検出後(52〜54)は、検出の行を LANE_ROW_DOWN だけ下げる(手前の行にする)。上げたままだと、
-        // 奥のセンターラインに吸われて、レーンチェンジがきれいにならない(先輩のアドバイス)
         if(pattern<=4)createLineFlag(18);
-        // 53・54 では、検出の行・中心線の行を手前(36, 37)にして、中心線が切れたら曲がる(実車所見の指示)。
-        // 52 は従来の行のまま(52 からクロス 22 へ進む判定を変えない)
-        else if(pattern == 53 || pattern == 54)createLineFlag(24 + LANE_ROW_DOWN);
         else createLineFlag(24); // ラインを検出する行数)
                             // }
         createHandleVal();
@@ -1144,9 +953,8 @@ void intTimer(void)
 
     case 10:
 
-        // log_mode == 2(走行開始から終了まで)の間だけ記録する。
-        // 約60件/秒で記録するため、上限を確認しないと log_data[] を越えて書き込む
-        if (endflag == false && log_mode == 2 && log_no < LOG_NUM)
+        // 【修正②】log_noがLOG_NUMを超えないようにする（配列あふれ防止）
+        if (endflag == false && log_no < LOG_NUM)
         {
             // ログ（RAM）記録
             log_data[log_no].cnt_msdwritetime = cnt_msdwritetime;
@@ -1164,31 +972,6 @@ void intTimer(void)
             log_data[log_no].flagS = lineflag_center; // センターライン検出フラグを作ったら追加
 
             log_data[log_no].total = encoder.getTotalCount();
-            log_data[log_no].dev20 = allDeviation[20];
-            log_data[log_no].dev23 = allDeviation[23];
-            log_data[log_no].dev28 = allDeviation[28];
-            log_data[log_no].course = encoder.getCourseCount();
-            log_data[log_no].accel = encoderAcceleration;
-            log_data[log_no].lineRow = lineDbgRow;
-            log_data[log_no].lineMax = lineDbgMax;
-            log_data[log_no].lineThr = lineDbgThr;
-            log_data[log_no].lineLeft = lineDbgLeft;
-            log_data[log_no].lineRight = lineDbgRight;
-            log_data[log_no].lineCenter = lineDbgCenter;
-            log_data[log_no].lineCrossThr = lineDbgCrossThr;
-            for (int i = 0; i < LINE_DBG_ROWS; i++)
-            {
-                log_data[log_no].rowLeft[i] = lineDbgRowLeft[i];
-                log_data[log_no].rowRight[i] = lineDbgRowRight[i];
-            }
-            for (int i = 0; i < LINE_DBG_IMAGE_N; i++)
-            {
-                log_data[log_no].lineImage[i] = lineDbgImage[i];
-            }
-            for (int i = 0; i < LINE_DBG_CENTER_N; i++)
-            {
-                log_data[log_no].lineCenterData[i] = lineDbgCenterData[i];
-            }
             for (int i = 0; i < 160; i++)
             {
                 log_data[log_no].imageData0[i] = getImage(i, 60);
@@ -1205,34 +988,6 @@ void intTimer(void)
     // LED(rgb) on the GR-peach board
     led_m_process(); // LEDの点滅処理を行う
 
-    // ラインを見失っていた時間の目安(1ms ごと)。左右と中心の窓に白がほとんど無い間は増え、
-    // 白が見えている間は減る。見失いからラインを取り戻す途中の、広がった白い線を
-    // ハーフラインと誤検出しないために使う(ログ data0007: 50 行中 23 行が白なしだった)
-    if (lineDbgLeft <= 1 && lineDbgRight <= 1 && lineDbgCenter <= 1)
-    {
-        if (lineBlankMs < LINE_BLANK_CAP_MS)
-        {
-            lineBlankMs++;
-        }
-    }
-    else if (lineBlankMs > 0)
-    {
-        lineBlankMs--;
-    }
-
-    // pattern 22, 23 で車がほぼ止まっている時間(1ms ごと)
-    if ((pattern == 22 || pattern == 23) && (int)encoder.getCnt() <= 1)
-    {
-        if (crankStallMs < 2000)
-        {
-            crankStallMs++;
-        }
-    }
-    else
-    {
-        crankStallMs = 0;
-    }
-
     if (debug_mode != 0 || initFlag != 0)
     {
         return; // デバッグモードなら、ここで割り込み終了
@@ -1245,8 +1000,8 @@ void intTimer(void)
     // GR-PEACHのUSER_LED(赤色)は、sensor_inp関数の中心2個のどれかが"1"なら、点灯する
     USER_LED = sensor_inp(0x18) != 0x00 ? 1 : 0;
 
-    if (pattern >= 11 && pattern <= 100 && user_button_get() == 1 &&
-        log_mode == 2)
+    // 【修正①】log_mode == 2 の条件を削除（log_modeが2になる経路がなかったため）
+    if (pattern >= 11 && pattern <= 100 && user_button_get() == 1)
     {
         pattern = 101;
         log_mode = 3; // ログ保存終了
@@ -1277,8 +1032,7 @@ void intTimer(void)
             if (pushsw_get() == 1)
             {
                 pattern = 11;
-                log_mode = 2; // ログ記録中(スタートバーを経由せず直接走行開始)
-                encoder.clearCourse();
+                log_mode = 1; // ログファイルオープン
                 cnt1 = 0;
                 cnt1 = 0;
                 break;
@@ -1350,8 +1104,6 @@ void intTimer(void)
             led_m(0, 0, 0, 0);
             cnt_msdwritetime = 0;
             pattern = 11;
-            log_mode = 2; // ログ記録中(pattern 4 は到達しないため、ここで走行開始とする)
-            encoder.clearCourse();
             encoder.setvalue(1000);
             cnt1 = 0;
             break;
@@ -1371,46 +1123,26 @@ void intTimer(void)
 
         crankMotorPowerOUT = 60;
         crankMotorPowerIN = 40;
-        // 偏差が大きいとき(蛇行して大きくずれたとき)は、画面の端のコースの線が白く広がって
-        // ハーフラインに見えるため、検出しない(ログ data0005: d23 = -74 で左ハーフラインを誤検出)。
-        // 本物の検出時の |d23| は、ログの範囲で 35 以下だった
-        if(cnt1>900 && abs(allDeviation[23]) < HALFLINE_MAX_DEV)//if(abs(allDeviation[18])<15&&cnt1>2000)//&&encoder.getTotalCount()>400)
+        if(cnt1>900)//if(abs(allDeviation[18])<15&&cnt1>2000)//&&encoder.getTotalCount()>400)
         {
-            // 注意: 以下の3つは if が並列で、後の判定が前の pattern を上書きする。
-            // lineflag_cross は left && right のときだけ成立するため、cross のときは
-            // right と left も成立し、最後の left で pattern 51(左ハーフライン)になる。
-            // pattern 21 には遷移せず、51 → 52 で cross を再検出して 22 へ進む。
-            // else if にすると遷移が 21 → 22 に変わるため、実車で確認するまで直していない
             if (lineflag_cross)
             {
                 encoder.clear();
                 pattern = 21;
             }
         
-            // 片側だけのハーフライン(レーンチェンジ)は、ラインを見失っていた直後は受け付けない。
-            // 本物のレーンチェンジのハーフラインは、直前 500ms は中心線が見えていた(6件すべて)。
-            // 左右同時(クロスライン)は、中心線が無いのが正常なので、この条件の対象外
-            // 片側だけのとき(左右同時=クロスは除く)は、偏差が小さいこと(lineShapeOK)も条件にする。
-            // カーブで右の線が太く写る(偏差 -27〜-45)のを、右ハーフラインと誤検出して
-            // レーンチェンジに入り、コースを外れた(ログ data0002@行 229)
-            if (lineHalf(false) && (lineflag_left || ((lineBlankMs < LINE_BLANK_MAX_MS || lineBarClear(false)) && lineShapeOK(false))))
+            if (lineflag_right)
             {
                 encoder.clear();
                 pattern = 51;
                 laneStraightMotorPower = 80;
-                laneDistance = 100; // 140 から短縮(旋回後に右へ行き過ぎて内側に落ちるため。実車所見のとおり継続時間を試す)
+                laneDistance = 125;
 
-                // 旋回後、新しい車線に十分寄れておらず、元の車線のラインが画面の左に残って、
-                // それに捕まって左へ切り戻される(ログ data0002/0008: 旋回後に d23 が +44〜+76、舵は -15〜-20)。
-                // 実車所見も「ハンドルの切りが足りない」のため、-19 から -22 に増やした
-                laneHandleVal = -20; // -18 から(ハンドルを切らなさすぎて曲げれなかったため 20 にする。実車所見)。その前は -20 から(実車所見で 18 にする)。その前は -21 から(曲げすぎ感があるため 20 にする。実車所見)。その前は -20 から(旋回後に元の車線の線が左に残って切り戻される。曲げ不足と見て 21 にする。実車所見)。その前は -21 から(実車所見で 20 にする)。その前は -20 から(実車所見で 21 にする。-25 のログは data0077、-20 は data0079〜0080)。その前は -22 から。旋回後も新しい車線のラインが右に残る(d23 が -25〜-43 のまま)ため
-                laneMotorPowerLeft = 75; // 80 から(曲げすぎ感があるため。実車所見)。その前は 95 から(実車所見で 80 にする)。その前は 85 から(実車所見で上げる。旋回開始時のエンコーダが 0〜7 と低い。ログ data0079/0080)。その前は 78 では旋回中に車が止まりかけた(エンコーダ 10,4,0,0,0。ログ data0005)ため 85 に戻した
-                laneMotorPowerRight = -20;
-                // pattern 55 は laneMotorPowerRight ではなく laneCounterMotorPowerRight を使う(従来は未代入で 0)。
-                // もう少し曲げたいため、右輪を少し逆転させる(-10)
-                laneCounterMotorPowerRight = -18; // -20 から(曲げすぎ感があるため。実車所見)。その前は -15 から(実車所見で -20 にする)。その前は -10 から(右レーンにまだ乗れないときがあるため。実車所見)
+                laneHandleVal = -18;
+                laneMotorPowerLeft = 75;
+                laneMotorPowerRight = -15;
             }
-            if (lineHalf(true) && (lineflag_right || ((lineBlankMs < LINE_BLANK_MAX_MS || lineBarClear(true)) && lineShapeOK(true))))
+            if (lineflag_left)
             {
                 encoder.clear();
                 pattern = 51;
@@ -1420,12 +1152,11 @@ void intTimer(void)
                 laneHandleVal = 23;
                 laneMotorPowerLeft = -23;
                 laneMotorPowerRight = 85;
-                laneCounterMotorPowerRight = 0; // 左レーンチェンジは従来どおり(右レーンで -10 にするため明示する)
             }
         }
         
         motorTarget = 65; // エンコーダー目標値
-        motorAcsel = 82;  // アクセル値(88 から。ふらつきは治ったが速くてクロスとハーフラインの検出を外すため。実車所見)。その前は 80 から戻した。80 にするとエンコーダ平均が 25 から 19.5 に下がり、停止が 0.6〜1.0 回/秒から 1.6 回/秒、偏差の標準偏差が 16 から 20 に増えた。ログ data0083〜0086)。速すぎる分は下り坂の減速(28/3/64)で抑える。その前は 82 から上げた。実車所見「スピードをもう少し上げてよい」)
+        motorAcsel = 82;  // アクセル値
         motorBreake = 52; // ブレーキ値
         motorNul = 65;    // ニュートラル値
 
@@ -1441,112 +1172,11 @@ void intTimer(void)
         {
             motorSpeed = motorNul;
         }
-        // 下り坂で速度が上がりすぎるのを少し抑える。エンコーダ値が DOWNHILL_ENC を超えたぶんだけ
-        // 出力を下げる(ログ: 平坦な高速区間は 30〜36、下り坂は最大 41。33 超は全体の約2%)
-        if (motorSpeed == motorAcsel && encoder.getCnt() > DOWNHILL_ENC)
-        {
-            motorSpeed = motorAcsel - ((int)encoder.getCnt() - DOWNHILL_ENC) * DOWNHILL_GAIN;
-            if (motorSpeed < DOWNHILL_MIN_POWER)
-            {
-                motorSpeed = DOWNHILL_MIN_POWER;
-            }
-        }
-        // 充電の状態(電池の電圧)で同じ出力でも速度が大きく変わる(ログ data0099 と data0100 は同じプログラムで、
-        // エンコーダ平均 22.5 と 12.6)。動いているときは、エンコーダが目標 SPEED_TARGET_ENC になるように、
-        // 出力を基本出力から (目標 - 実測) × SPEED_FB_GAIN だけ補正する(電池が弱くて遅ければ上げ、強くて速ければ下げる)
-        if ((int)encoder.getCnt() > STALL_BOOST_ENC)
-        {
-            // 目標より速いとき(電池の電圧が高いとき)は、補正を強くする(SPEED_FB_GAIN_FAST)
-            // 比例だけの補正では、電池が替わると目標との差が残る(新しい電池で速すぎた。実車所見)。
-            // 差を積み分(speedIntegral)にためて、エンコーダが目標になるまで出力を調整する(PI 制御)
-            float speedErrF = (float)SPEED_TARGET_ENC - (float)encoder.getCnt();
-            float speedFbF = SPEED_BASE_POWER + speedErrF * (speedErrF < 0 ? SPEED_FB_GAIN_FAST : SPEED_FB_GAIN) + speedIntegral;
-            int speedFb = (int)speedFbF;
-            if (speedFb > MAX_MOTOR_POWER)
-            {
-                speedFb = MAX_MOTOR_POWER;
-            }
-            if (speedFb < SPEED_FB_MIN_POWER)
-            {
-                speedFb = SPEED_FB_MIN_POWER;
-            }
-            // 出力が上下限に張り付いているときは積分しない(積分が溜まりすぎるのを防ぐ)
-            if (!((speedFbF >= MAX_MOTOR_POWER && speedErrF > 0) || (speedFbF <= SPEED_FB_MIN_POWER && speedErrF < 0)))
-            {
-                speedIntegral += speedErrF * SPEED_KI;
-                if (speedIntegral > SPEED_INT_MAX)
-                {
-                    speedIntegral = SPEED_INT_MAX;
-                }
-                if (speedIntegral < -SPEED_INT_MAX)
-                {
-                    speedIntegral = -SPEED_INT_MAX;
-                }
-            }
-            if ((int)encoder.getCnt() <= DOWNHILL_ENC)
-            {
-                motorSpeed = speedFb;
-            }
-            else if (speedFb < motorSpeed)
-            {
-                motorSpeed = speedFb; // 下り坂の減速より強いときだけ
-            }
-        }
-        {
-            int curveAbsDev = abs(allDeviation[23]);
-            if (curveAbsDev > CURVE_SLOW_DEV)
-            {
-                int curvePower = motorSpeed - (curveAbsDev - CURVE_SLOW_DEV) * CURVE_SLOW_RATE_PERCENT / 100;
-                if ((int)encoder.getCnt() > CURVE_SLOW_ENC)
-                {
-                    curvePower -= ((int)encoder.getCnt() - CURVE_SLOW_ENC) * CURVE_SLOW_ENC_GAIN;
-                }
-                if (curvePower < CURVE_SLOW_MIN_POWER)
-                {
-                    curvePower = CURVE_SLOW_MIN_POWER;
-                }
-                if (curvePower < motorSpeed)
-                {
-                    motorSpeed = curvePower;
-                }
-            }
-        }
-        // 約 0.5 秒に 1 回、モーターが止まって(エンコーダ 0)、再び動き出す。止まっている時間が長いほど
-        // 蛇行(グラグラ)する(ログ data0081: 380ms 止まったあと偏差が +40 から -60 まで振れた)。
-        // 出力を 100 にすると復帰が早かった(中央値 5〜6 フレーム。出力 88 のままは 9 フレーム。
-        // ログ data0062〜0082)ため、止まっている間だけ 100 にする。スタート直後は対象外
-        if ((int)encoder.getCnt() <= STALL_BOOST_ENC && encoder.getCourseCount() >= STALL_BOOST_MIN_COURSE)
-        {
-            motorSpeed = MAX_MOTOR_POWER;
-        }
-        // 通常トレースの出力の上限(実車所見: 速度が出すぎる。100% まで上げない)。止まっている間の引き上げと
-        // 速度の補正の上げ幅も、この上限までにする
-        // 坂を上って速度が目標より UPHILL_START_DEFICIT 以上落ちたときは、落ちたぶん × UPHILL_GAIN だけ上限を上げる
-        // (最大 UPHILL_MAX_POWER。実車所見: 坂を上る速度をもっと上げる)
-        {
-            int maxPower = NORMAL_MAX_POWER;
-            int deficit = SPEED_TARGET_ENC - (int)encoder.getCnt();
-            if (deficit > UPHILL_START_DEFICIT)
-            {
-                maxPower += (deficit - UPHILL_START_DEFICIT) * UPHILL_GAIN;
-                if (maxPower > UPHILL_MAX_POWER)
-                {
-                    maxPower = UPHILL_MAX_POWER;
-                }
-            }
-            if (motorSpeed > maxPower)
-            {
-                motorSpeed = maxPower;
-            }
-        }
         motor(motorSpeed, motorSpeed);
-        // ゲイン: 0.28 だとカーブで大きくずれ(|d23|>40 が17%)、0.35 だと蛇行が増えた(舵の符号反転が
-        // 0.3回/秒 から 0.5〜1.4回/秒、ログ data0001〜0006)。中間の 0.31 にしたが、実車でまだ
-        // 高いとの所見のため 0.295 にした
-        myHandleVal = allDeviation[23] * 0.288; // 0.29 から(実車所見で 0.288 にする)。その前は 0.292 から(ちょいふらつくため実車所見で 0.29 にする)。その前は 0.287 から(実車所見で 0.292 にする)。その前は 0.29 から(実車所見で 0.287 にする)。その前は 0.285 から(実車所見で 0.29 にする)。その前は実車所見で 0.296 に変更(0.292 でふらついたため。ただしログでは 0.292 の符号反転が 0.68〜0.91回/秒で、0.295 の 0.25〜0.34 より多かった)
+        myHandleVal = allDeviation[23] * 0.288;
         handle(myHandleVal);
 
-        if (encoder.getCourseCount() >= COURSE_END_COUNT)
+        if (encoder.getCourseCount() >= 1120 * 200)
         {
             pattern = 101;
             cnt1 = 0;
@@ -1567,12 +1197,8 @@ void intTimer(void)
         // クロスラインを読み飛ばす
         // motor(0, 0);
         // break;
-        // 止まって CRANK_STALL_MS 続いたら出力を CRANK_STALL_POWER にする(60% / 45% のまま動けず、右クランクの印に
-        // 届かなかった。ログ data0114@行 787〜915: エンコーダ 0 のまま 23 に 130 フレーム)
-        motor(crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 60, crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 60);
-        // 舵のゲインを 0.2 から CROSS_STEER_GAIN に上げる。クロスを斜めに通るとき(偏差 +14, +34, +59)、0.2 では戻しきれず
-        // コースを外れて左クランクの印に届かなかった(ログ data0012@行 892〜912: 画像が暗くなり線を見失った)
-        myHandleVal = allDeviation[20] * CROSS_STEER_GAIN;
+        motor(60, 60);
+        myHandleVal = allDeviation[20] * 0.2;
         handle(myHandleVal);
         if (cnt1>= 130 && !lineflag_left && !lineflag_right)
         {
@@ -1582,24 +1208,13 @@ void intTimer(void)
             pattern = 23;
             cnt1 = 0;
             encoder.clear();
-            crankScoreLeft = 0; // 23 で見えた左右の線の最大画素数をリセット
-            crankScoreRight = 0;
         }
         break;
 
     case 23:
         // クロスライン後のトレース、クランク検出
 
-        // 左右のフラグが同時に立ったとき(全幅の線)は、従来は常に左を優先していて、右クランクで
-        // 反対(左)に曲がった(ログ data0003, 0005)。本物の片側ハーフラインの画素数が基準に
-        // あと 1〜2 足りずに(右 24, 25、基準は 26)見逃され、次の全幅の線で左になっていた。
-        // 全幅のときは、23 の間に見えた片側の最大画素数(crankScoreLeft / Right)が多い側を採用する
-        // (同数は従来どおり左)。片側だけのときは従来どおり
-        // 左クランクの印は、速度が高いと検出の行の合算が基準に届かないことがある(左クランクの検出が弱い。実車所見)ため、
-        // 孤立した山(lineHalf)でも受け付ける。右クランクは従来どおり
-        crankLeft = (lineflag_left || lineHalf(true)) && (!lineflag_right || crankScoreLeft >= crankScoreRight);
-        crankRight = lineflag_right && (!lineflag_left || crankScoreRight > crankScoreLeft);
-        if (crankLeft)
+        if (lineflag_left)//&&!lineflag_right)
         {
             // while (1) {
             //     motor(0, 0);
@@ -1607,30 +1222,22 @@ void intTimer(void)
             // 左クランクと判断]
             cnt1 = 0;
             led_m(100, 1, 1, 0);
-            // バッテリーが満充電だと左クランクで曲がりすぎる(ログ 新カード data0001: 出口の d23 が -67)ため、
-            // 舵を 25 から 24 に、継続(pattern 31)を 410ms から 375ms に下げた
-            handle(24);
+            handle(25);
         
             motor(-100, 100);
             pattern = 31;
             encoder.clear();
             break;
         }
-        if (crankRight)
+        if (lineflag_right)//&&!lineflag_left)
         {
 
             // 右クランクと判断
             cnt1 = 0;
             led_m(100, 0, 1, 1);
-            // 右クランクが曲がらない走行があった(ログ data0004: 出口後もラインが右の x=131 に残り、
-            // 車が止まった。ほかの4回は出口で中央に戻る)。舵を -22 から -24 に、右輪を -90 から -100 にした
-            // 舵 -21・右モータ -92 は、右クランクが検出できても曲がらない症状が出たため、左クランクと対称の
-            // -24・-100 に戻した(左クランクは 24・±100 で曲がっている。実車所見、ログ data0114 の調査)
-            handle(-24);
-            motor(100, -100);
+            handle(-22);
+            motor(100, -95);
             pattern = 41;
-            // 入口の速度で旋回を短くする変更は戻した(実車所見: 減速しすぎ)。410ms 固定
-            crankRightMs = CRANK_RIGHT_MS;
             encoder.clear();
             break;
         }
@@ -1638,17 +1245,8 @@ void intTimer(void)
         {
             pattern = 11;
         }
-        // 判定しなかったフレームの、左右の線の画素数の最大を覚えておく
-        if (lineDbgLeft > crankScoreLeft)
-        {
-            crankScoreLeft = lineDbgLeft;
-        }
-        if (lineDbgRight > crankScoreRight)
-        {
-            crankScoreRight = lineDbgRight;
-        }
-        motor(crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 45, crankStallMs >= CRANK_STALL_MS ? CRANK_STALL_POWER : 45);
-        myHandleVal = allDeviation[20] * CROSS_STEER_GAIN;
+        motor(45, 45);
+        myHandleVal = allDeviation[20] * 0.2;
         handle(myHandleVal);
         break;
 
@@ -1656,20 +1254,8 @@ void intTimer(void)
         // 左クランククリア処理　安定するまで少し待つ
 
         led_m(100, 1, 0, 1);
-        // 時間 375ms だけでは曲がり足りない(出口の偏差が +33〜+45 と、新しい線が左に残る。ログ data0005/0008/0099/0114)ため、
-        // 最長を CRANK_LEFT_MS(440ms)に延ばし、新しい線が正面に見え続けたら(最短 CRANK_LEFT_MIN_MS 以降)早く終わる。
-        // 満充電で曲がりすぎるとき(以前の所見)は、線が見えた時点で終わるので曲がりすぎない
-        if (cnt1 >= CRANK_LEFT_MIN_MS && lineflag_center && !lineflag_left && !lineflag_right && abs(allDeviation[23]) <= CRANK_LEFT_END_DEV)
+        if (cnt1>= 410)
         {
-            crankLeftEndMs++;
-        }
-        else
-        {
-            crankLeftEndMs = 0;
-        }
-        if (cnt1 >= CRANK_LEFT_MS || crankLeftEndMs >= CRANK_RIGHT_END_HOLD_MS) // 375 は 410 から短縮(満充電での曲がりすぎ対策)
-        {
-            crankLeftEndMs = 0;
             //while(1) motor(0, 0);
             encoder.clear();
             pattern = 11;
@@ -1680,20 +1266,8 @@ void intTimer(void)
     case 41:
         // 右クランククリア処理　安定するまで少し待つ
         led_m(100, 0, 1, 1);
-        // 時間(410ms)だけで終わらせると、電池の電圧が高く旋回が速いときに曲がりすぎる(電池を替えたら右クランクが
-        // 曲がりすぎた。実車所見)。新しい線が正面(偏差が小さい)に見えたら、最短 CRANK_RIGHT_MIN_MS 以降は
-        // 410ms を待たずに終わる。電池が弱くて旋回が遅いときは、従来どおり 410ms
-        if (cnt1 >= CRANK_RIGHT_MIN_MS && lineflag_center && !lineflag_left && !lineflag_right && abs(allDeviation[23]) <= CRANK_RIGHT_END_DEV)
+        if (cnt1>= 400)
         {
-            crankRightEndFrames++;
-        }
-        else
-        {
-            crankRightEndFrames = 0;
-        }
-        if (cnt1>= crankRightMs || crankRightEndFrames >= CRANK_RIGHT_END_HOLD_MS) // 410 は 380 から延長(出口で偏差が負のまま約300ms残るため)
-        {
-            crankRightEndFrames = 0;
            // while(1) motor(0, 0);
             encoder.clear();
             pattern = 11;
@@ -1713,35 +1287,26 @@ void intTimer(void)
     case 52:
         // ハーフラインを読み飛ばす
 
-        motor(laneHoldPower(40), laneHoldPower(40));
-        myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * 0.32; // 偏差の行も下げる(28 から)
+        motor(40, 40);
+        myHandleVal = allDeviation[28] * 0.32;
         handle(myHandleVal);
         if (cnt1 >= lineSkipDistance && !lineflag_left && !lineflag_right)
         {
             pattern = 53;
             cnt1 = 0;
         }
-        // 52 から 22 に入るとき cnt1 とエンコーダをクリアする。11 から 21 経由で 22 に入るときは cnt1 = 0 にしているが、
-        // 52 から直接入ると cnt1 が 52 の経過時間のままで、22 の「130ms 読み飛ばす」が 5〜6 フレーム(約 90ms)で
-        // 終わり、クロスの途中で 23 に入った(ログ data0093/0094/0096/0097)
         if (laneHandleVal < 0 && (lineflag_left || lineflag_cross))
         {
-            cnt1 = 0;
-            encoder.clear();
             pattern = 22;
             break;
         }
         if (laneHandleVal > 0 && (lineflag_right || lineflag_cross))
         {
-            cnt1 = 0;
-            encoder.clear();
             pattern = 22;
             break;
         }
         if (lineflag_cross == 1)
         {
-            cnt1 = 0;
-            encoder.clear();
             pattern = 22;
             break;
         }
@@ -1771,8 +1336,8 @@ void intTimer(void)
             cnt1 = 0;
             break;
         }
-        motor(laneHoldPower(60), laneHoldPower(60));
-        myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * 0.2; // 偏差の行も下げる(28 から)
+        motor(60, 60);
+        myHandleVal = allDeviation[28] * 0.2;
         handle(myHandleVal);
         
         break;
@@ -1784,15 +1349,12 @@ void intTimer(void)
 
         motor(laneStraightMotorPower, laneStraightMotorPower);
        //while(1) motor(0, 0);
-        // 右レーンチェンジ(舵が負)だけ、ハンドル 0 で直進する時間を 35ms から LANE_STRAIGHT_RIGHT_MS に短くする
-        // (実車所見: 右レーンチェンジがあまり変わらない。旋回の開始を早める)。左は従来どおり 35ms
-        if (cnt1 >= (laneHandleVal < 0 ? LANE_STRAIGHT_RIGHT_MS : 35)) // 55 から短縮(左右とも曲がり始めを早める。実車所見)
+        if (cnt1 >= 55)
         {
 
             pattern = 55;
             led_m(100, 1, 0, 0);
             cnt1 = 0;
-            laneTurnStartCount = encoder.getCourseCount();
         }
         break;
 
@@ -1800,20 +1362,7 @@ void intTimer(void)
 
         handle(laneHandleVal);
         motor(laneMotorPowerLeft, laneCounterMotorPowerRight);
-        // 右レーンチェンジ(舵が負)は、時間(laneDistance)ではなく進んだ距離で旋回の終わりを決める。
-        // 時間だと、旋回中に進む距離が 51〜163 カウントとばらつき(車が止まっていたり速かったりする)、
-        // 旋回後に線が戻る位置が偏差 -61〜+58 と大きくばらついた(ログ data0090〜0104)。
-        // 左レーンチェンジは従来どおり時間
-        laneTurnDone = false;
-        if (laneHandleVal < 0)
-        {
-            laneTurnDone = (cnt1 >= LANE_TURN_MIN_MS && encoder.getCourseCount() - laneTurnStartCount >= LANE_TURN_COUNT_RIGHT) || cnt1 > LANE_TURN_MAX_MS;
-        }
-        else
-        {
-            laneTurnDone = (cnt1 > laneDistance);
-        }
-        if (laneTurnDone)
+        if (cnt1 > laneDistance)
         {
            // while(1) motor(0, 0);
             pattern = 11;
@@ -1919,139 +1468,6 @@ unsigned char pushsw_get(void)
 // Arguments: motor:-100 to 100
 // Here, 0 is stop, 100 is forward, -100 is reverse
 //------------------------------------------------------------------//
-//------------------------------------------------------------------//
-// lineBarClear Function
-// 片側の窓に、はっきりした横線(ハーフライン)があるか。縦方向の 6 行(行 8,16,...,48)の画素数で判定する。
-// ・山が 23 以上、山の行が検出の行以降(添え字 2 以降)、両隣の行より 8 以上高い(孤立している)
-// ・18 以上の行が 2 行以下、反対側の山が 20 未満(カーブで寝た線・坂下で広がった線・左右の塊を除く)
-// ラインを見失った直後のガード(lineBlankMs)を素通りさせるために使う。見失った時間が長いと、本物の
-// 右ハーフラインが止められた(ログ data0088@行 665: 山 27、見失い時間の目安 360ms)
-//------------------------------------------------------------------//
-// 片側だけのハーフライン(レーンチェンジ)を、偏差が小さいときだけ受け付ける。
-// 本物の検出時の |d23| は 1〜16(ログ data0090〜0114 の 40 件)、カーブでの誤検出は 27〜45
-// (data0002@行 229: -27、data0112@行 1464: -45、data0113@行 29626: -38)。縦方向の形(18 以上の行の数)は、
-// 止まった車が本物の横線の上にいると5行になる(data0107@行 130)ため、判定に使わない
-bool lineShapeOK(bool leftSide)
-{
-    return abs(allDeviation[23]) <= LANE_HALF_MAX_DEV;
-}
-
-bool lineBarClear(bool leftSide)
-{
-    int peak = 0;
-    int peakRow = 0;
-    int highRows = 0;
-    int oppositePeak = 0;
-
-    for (int i = 0; i < LINE_DBG_ROWS; i++)
-    {
-        int v = leftSide ? lineDbgRowLeft[i] : lineDbgRowRight[i];
-        int o = leftSide ? lineDbgRowRight[i] : lineDbgRowLeft[i];
-        if (v > peak)
-        {
-            peak = v;
-            peakRow = i;
-        }
-        if (v >= 18)
-        {
-            highRows++;
-        }
-        if (o > oppositePeak)
-        {
-            oppositePeak = o;
-        }
-    }
-    // 反対側は 26 以上(ほぼ全幅)で除く。20 だと、中心線が斜めに写って反対側が 22 まで増えたとき
-    // 本物を除く(ログ data0091@行 897〜903)
-    if (peak < 23 || peakRow < 2 || highRows > 2 || oppositePeak >= 26)
-    {
-        return false;
-    }
-    int below = leftSide ? lineDbgRowLeft[peakRow - 1] : lineDbgRowRight[peakRow - 1];
-    bool isolated = (peak - below >= 8);
-    if (peakRow < LINE_DBG_ROWS - 1)
-    {
-        int above = leftSide ? lineDbgRowLeft[peakRow + 1] : lineDbgRowRight[peakRow + 1];
-        isolated = isolated && (peak - above >= 8);
-    }
-    return isolated;
-}
-
-//------------------------------------------------------------------//
-// lineHalf Function
-// 片側のハーフラインが見えているか。検出の行の判定(lineflag)に加えて、縦方向で 1 行だけ突き出た横線
-// (孤立した山)も含める。反対側にも線がある(クロスライン)ときや、偏差が大きいとき(カーブ)、暗いフレーム、
-// 画面全体が白いフレーム(全幅の行が 3 行以上)は、孤立した山を使わない
-//------------------------------------------------------------------//
-bool lineHalf(bool leftSide)
-{
-    if (leftSide ? lineflag_left : lineflag_right)
-    {
-        return true;
-    }
-    if (abs(allDeviation[23]) > SHARP_MAX_DEV || lineDbgMax < SHARP_DIM_MAX || (leftSide ? lineflag_right : lineflag_left))
-    {
-        return false;
-    }
-    int full = 0;
-    bool oppositeBar = false;
-    for (int i = 0; i < LINE_DBG_ROWS; i++)
-    {
-        int v = leftSide ? lineDbgRowLeft[i] : lineDbgRowRight[i];
-        int o = leftSide ? lineDbgRowRight[i] : lineDbgRowLeft[i];
-        if (v >= 27)
-        {
-            full++;
-        }
-        // 反対側にも孤立した山(20 以上、両隣の行より 6 以上高い)があれば、クロスの途中なので使わない。
-        // 反対側の山の高さだけで除くと、中心線が斜めに写って反対側が 22 まで増えたとき(手前に向かって増える形)に
-        // 本物の右ハーフラインを除いてしまう(ログ data0091@行 897〜903: 左が 13/15/17/19/21/22)
-        if (o >= 20)
-        {
-            bool iso = true;
-            if (i > 0)
-            {
-                iso = iso && (o - (leftSide ? lineDbgRowRight[i - 1] : lineDbgRowLeft[i - 1]) >= 6);
-            }
-            if (i < LINE_DBG_ROWS - 1)
-            {
-                iso = iso && (o - (leftSide ? lineDbgRowRight[i + 1] : lineDbgRowLeft[i + 1]) >= 6);
-            }
-            if (iso)
-            {
-                oppositeBar = true;
-            }
-        }
-    }
-    if (full > 2 || oppositeBar)
-    {
-        return false;
-    }
-    // 一番手前の行(添え字 5)は除く。斜めの線・カーブの線は手前の行ほど画素が増え、そこだけ山に見える
-    // 遠い行(添え字 0, 1)も除く。クロスの端が遠い行に先に写ると 51 に入り、クロスの検出が早まって
-    // 22 が短くなった(ログ data0093/0094/0096/0097: 行 8 の 27 で 52 に入り、2〜3 フレームで 22 へ)。
-    // 本物のハーフラインは、検出の行(添え字 2)に来たときに山 23 以上で検出できる
-    for (int i = 2; i < LINE_DBG_ROWS - 1; i++)
-    {
-        int v = leftSide ? lineDbgRowLeft[i] : lineDbgRowRight[i];
-        if (v < SHARP_PEAK)
-        {
-            continue;
-        }
-        bool sharp = true;
-        if (i > 0)
-        {
-            sharp = sharp && (v - (leftSide ? lineDbgRowLeft[i - 1] : lineDbgRowRight[i - 1]) >= SHARP_DIFF);
-        }
-        sharp = sharp && (v - (leftSide ? lineDbgRowLeft[i + 1] : lineDbgRowRight[i + 1]) >= SHARP_DIFF);
-        if (sharp)
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
 void motor(int accele_l, int accele_r)
 {
     int sw_data;
@@ -2107,40 +1523,10 @@ void motor(int accele_l, int accele_r)
 }
 
 //------------------------------------------------------------------//
-// laneHoldPower Function
-// レーンチェンジ中(pattern 52, 53)の出力。速度が落ちたぶんだけ basePower に足す
-//------------------------------------------------------------------//
-int laneHoldPower(int basePower)
-{
-    int power = basePower + (LANE_HOLD_TARGET - (int)encoder.getCnt()) * LANE_HOLD_GAIN;
-
-    if (power < basePower)
-    {
-        power = basePower;
-    }
-    if (power > LANE_HOLD_MAX)
-    {
-        power = LANE_HOLD_MAX;
-    }
-    return power;
-}
-
-//------------------------------------------------------------------//
 // handle Function
 //------------------------------------------------------------------//
 void handle(int angle)
 {
-    // 範囲外の値で angle * HANDLE_STEP が 16bit レジスタ(MTU2TGRD_0)からあふれたり、
-    // サーボが機械的な限界を越えたりするのを防ぐ
-    if (angle > HANDLE_MAX_ANGLE)
-    {
-        angle = HANDLE_MAX_ANGLE;
-    }
-    if (angle < -HANDLE_MAX_ANGLE)
-    {
-        angle = -HANDLE_MAX_ANGLE;
-    }
-
     msd_handle = -angle;
     // When the servo move from left to right in reverse, replace "-" with "+"
     MTU2TGRD_0 = SERVO_CENTER - angle * HANDLE_STEP;
@@ -2509,7 +1895,6 @@ void createLineFlag(int rowNum)
     volatile int centerWidth = 40;    // 中心線があるかの検出に中心から何列のデータを使うか指定(中心線の幅数)
 
     if(pattern<=4)centerRowNum = 18;
-    else if(pattern == 53 || pattern == 54)centerRowNum = 25 + LANE_ROW_DOWN; // ハーフライン読み飛ばしのあとは中心線の行を手前にする
     else centerRowNum = 25; // ラインを検出する行数
 
     volatile int brightnessThreshold = 0; // 明るさの閾値明るさは255段階になっていて閾値より下の値が来ていた場合は切り捨てる
@@ -2523,7 +1908,7 @@ void createLineFlag(int rowNum)
     volatile int rightCount = 0;  // 画像の右側に閾値以上の値がどれくらいあるかをカウントする
     volatile int centerCount = 0; // 画像のセンターライン付近に閾値以上の値がどれくらいあるかをカウントする
     if(pattern<=4)crossCountThreshold = crosslineWidth - 25; 
-    else crossCountThreshold = crosslineWidth - 3.2; // 画像のクロスラインのカウント数の閾値
+    else crossCountThreshold = crosslineWidth - 3; // 画像のクロスラインのカウント数の閾値
     //volatile int crossCountThreshold=22;
     volatile int centerCountThreshold = 3;                // 画像のセンターラインのカウント数の閾値
 
@@ -2548,13 +1933,7 @@ void createLineFlag(int rowNum)
     }
    // brightnessThreshold = maxBrightness * 0.985;//1.0;//0.98;//84
    if(pattern<=4) brightnessThreshold = maxBrightness * 0.57;
-   else brightnessThreshold = maxBrightness * 0.938;
-    // 画像が暗いと(最大輝度が低いと)相対閾値も下がり、床の模様を拾ってハーフラインを誤検知する。
-    // 通常の最大輝度は 255(閾値 239)で、本物のハーフラインはすべて 255 だった。下限を設ける
-    if (pattern > 4 && brightnessThreshold < LINE_BRIGHTNESS_MIN)
-    {
-        brightnessThreshold = LINE_BRIGHTNESS_MIN;
-    }
+   else brightnessThreshold = maxBrightness * 0.94;
     for (int y = rowNum; y < rowNum + 4; y++)
     {
         for (int x = 0; x < IMAGE_WIDTH; x++)
@@ -2644,46 +2023,6 @@ void createLineFlag(int rowNum)
         lineflag_center = true;
     }else{
         lineflag_center = false;
-    }
-
-    // ログ用: 検出に使った値を保存する(閾値調整のデータ収集。走行には影響しない)
-    lineDbgRow = rowNum;
-    lineDbgMax = maxBrightness;
-    lineDbgThr = brightnessThreshold;
-    lineDbgLeft = leftCount;
-    lineDbgRight = rightCount;
-    lineDbgCenter = centerCount;
-    lineDbgCrossThr = crossCountThreshold;
-    // 縦方向の広がり: 行 8, 16, 24, 32, 40, 48 の、左右の窓(中心 ±crosslineWidth/2)の閾値超えの画素数
-    for (int k = 0; k < LINE_DBG_ROWS; k++)
-    {
-        int rowY = 8 + k * 8;
-        int cntL = 0;
-        int cntR = 0;
-        for (int x = IMAGE_CENTER - crosslineWidth / 2; x < IMAGE_CENTER; x++)
-        {
-            if (getImage(x, rowY) > brightnessThreshold)
-            {
-                cntL++;
-            }
-        }
-        for (int x = IMAGE_CENTER; x < IMAGE_CENTER + crosslineWidth / 2; x++)
-        {
-            if (getImage(x, rowY) > brightnessThreshold)
-            {
-                cntR++;
-            }
-        }
-        lineDbgRowLeft[k] = cntL;
-        lineDbgRowRight[k] = cntR;
-    }
-    for (int i = 0; i < LINE_DBG_IMAGE_N; i++)
-    {
-        lineDbgImage[i] = imageData[IMAGE_CENTER - crosslineWidth / 2 + i];
-    }
-    for (int i = 0; i < LINE_DBG_CENTER_N; i++)
-    {
-        lineDbgCenterData[i] = centerData[IMAGE_WIDTH / 2 - centerWidth / 2 + i];
     }
 }
 // 偏差を作る関数
