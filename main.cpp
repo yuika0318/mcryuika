@@ -84,8 +84,8 @@
 // ハーフライン読み飛ばしのあと(53・54)に検出の行・中心線の行・偏差の行を手前へ下げる行数
 #define LANE_ROW_DOWN 12
 // 通常トレース(pattern 11)のクロス/ハーフライン検出の幅の余裕。大きいほど緩い
-// (左右それぞれ 27 画素のうち 26 画素超が必要だった条件を、HALF_LINE_LOOSEN 分だけ緩める)
-#define HALF_LINE_LOOSEN 4
+// (左右それぞれ 27 画素のうち 26 画素超が必要だった条件を緩める。4 で 24 超、8 で 22 超)
+#define HALF_LINE_LOOSEN 8
 
 // 通常トレースでハーフライン/クロスを検出として扱うのに必要な、連続フレーム数(1 フレーム約 17ms)
 #define LINE_CONFIRM_FRAMES 3
@@ -1984,7 +1984,7 @@ void createLineFlag(int rowNum)
     volatile int rightCount = 0;  // 画像の右側に閾値以上の値がどれくらいあるかをカウントする
     volatile int centerCount = 0; // 画像のセンターライン付近に閾値以上の値がどれくらいあるかをカウントする
     if(pattern<=4)crossCountThreshold = crosslineWidth - 25; 
-    else if(pattern == 11) crossCountThreshold = crosslineWidth - 3 - HALF_LINE_LOOSEN; // 通常トレースの検出だけ少し緩める
+    else if(pattern == 11 || pattern == 22 || pattern == 23) crossCountThreshold = crosslineWidth - 3 - HALF_LINE_LOOSEN; // ハーフライン・クロス・クランクの検出を緩める(52 以降は元のまま)
     else crossCountThreshold = crosslineWidth - 3; // 画像のクロスラインのカウント数の閾値
     //volatile int crossCountThreshold=22;
     volatile int centerCountThreshold = 3;                // 画像のセンターラインのカウント数の閾値
