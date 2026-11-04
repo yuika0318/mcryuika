@@ -83,8 +83,9 @@
 // UPHILL_STALL_ENC 未満(停止中)と、舵が UPHILL_HANDLE_MAX を超えるカーブ中は引き上げない
 // ハーフライン読み飛ばしのあと(53・54)に検出の行・中心線の行・偏差の行を手前へ下げる行数
 #define LANE_ROW_DOWN 12
-// クランク(31・41)で、センターラインを見て復帰してよくなる最短の時間(ms)
-#define CRANK_MIN_MS 280
+// 通常トレース(pattern 11)のクロス/ハーフライン検出の幅の余裕。大きいほど緩い
+// (左右それぞれ 27 画素のうち 26 画素超が必要だった条件を、HALF_LINE_LOOSEN 分だけ緩める)
+#define HALF_LINE_LOOSEN 4
 
 #define UPHILL_ENC_TH 18
 #define UPHILL_STALL_ENC 3
@@ -1285,8 +1286,9 @@ void intTimer(void)
         // 左クランククリア処理　安定するまで少し待つ
 
         led_m(100, 1, 0, 1);
-        // 先輩のアドバイス: 舵を切ったあと、センターラインを検出したら復帰する(最短 CRANK_MIN_MS、最長 410ms)
-        if (cnt1 >= 410 || (cnt1 >= CRANK_MIN_MS && lineflag_center))
+        // センターライン検出での早期復帰は、曲がり切る前(約 280ms)に戻って曲がらなかったため外した(実車 data0032)。
+        // 時間だけで戻す(元の 410ms)
+        if (cnt1>= 410)
         {
             //while(1) motor(0, 0);
             encoder.clear();
@@ -1298,8 +1300,8 @@ void intTimer(void)
     case 41:
         // 右クランククリア処理　安定するまで少し待つ
         led_m(100, 0, 1, 1);
-        // 先輩のアドバイス: 舵を切ったあと、センターラインを検出したら復帰する(最短 CRANK_MIN_MS、最長 400ms)
-        if (cnt1 >= 400 || (cnt1 >= CRANK_MIN_MS && lineflag_center))
+        // センターライン検出での早期復帰は外した(31 と同じ理由)。時間だけで戻す(元の 400ms)
+        if (cnt1>= 400)
         {
            // while(1) motor(0, 0);
             encoder.clear();
@@ -1942,6 +1944,7 @@ void createLineFlag(int rowNum)
     volatile int rightCount = 0;  // 画像の右側に閾値以上の値がどれくらいあるかをカウントする
     volatile int centerCount = 0; // 画像のセンターライン付近に閾値以上の値がどれくらいあるかをカウントする
     if(pattern<=4)crossCountThreshold = crosslineWidth - 25; 
+    else if(pattern == 11) crossCountThreshold = crosslineWidth - 3 - HALF_LINE_LOOSEN; // 通常トレースの検出だけ少し緩める
     else crossCountThreshold = crosslineWidth - 3; // 画像のクロスラインのカウント数の閾値
     //volatile int crossCountThreshold=22;
     volatile int centerCountThreshold = 3;                // 画像のセンターラインのカウント数の閾値
