@@ -78,11 +78,19 @@
 
 #define MAX_MOTOR_POWER 100
 
-// 上り坂の出力の引き上げ(通常トレース pattern 11)。目標エンコーダ値 65 より
-// UPHILL_START_DEFICIT 以上遅れたら、遅れ 1 につき UPHILL_GAIN/10 %ずつ出力を足す
-#define UPHILL_START_DEFICIT 8
-#define UPHILL_GAIN 15
-#define UPHILL_MAX_POWER 100
+// 上り坂の出力の引き上げ(通常トレース pattern 11)。エンコーダ値が UPHILL_ENC_TH を下回ったら、
+// 下回った分 1 につき UPHILL_GAIN %ずつ出力を足す(上限 UPHILL_MAX_POWER)。
+// UPHILL_STALL_ENC 未満(停止中)と、舵が UPHILL_HANDLE_MAX を超えるカーブ中は引き上げない
+// ハーフライン読み飛ばしのあと(53・54)に検出の行・中心線の行・偏差の行を手前へ下げる行数
+#define LANE_ROW_DOWN 12
+// クランク(31・41)で、センターラインを見て復帰してよくなる最短の時間(ms)
+#define CRANK_MIN_MS 280
+
+#define UPHILL_ENC_TH 18
+#define UPHILL_STALL_ENC 3
+#define UPHILL_HANDLE_MAX 8
+#define UPHILL_GAIN 2
+#define UPHILL_MAX_POWER 95
 
 //------------------------------------------------------------------//
 // Constructor
@@ -946,7 +954,10 @@ void intTimer(void)
         // }
         // else
         // {
+        // 先輩のアドバイス: 53・54(ハーフライン読み飛ばしのあと)は検出の行を手前に下げる。
+        // 上げたままだと奥のセンターラインに吸われて、レーンチェンジがきれいにならない
         if(pattern<=4)createLineFlag(18);
+        else if(pattern == 53 || pattern == 54)createLineFlag(24 + LANE_ROW_DOWN);
         else createLineFlag(24); // ラインを検出する行数)
                             // }
         createHandleVal();
@@ -1171,10 +1182,13 @@ void intTimer(void)
             motorSpeed = motorAcsel;
             // 上り坂: 目標より大きく遅れているときは、遅れた分だけ出力を足して速度を保つ
             // (固定出力のままだと坂で速度が落ちたまま戻らない)
-            int uphillDeficit = motorTarget - encoder.getCnt();
-            if (uphillDeficit > UPHILL_START_DEFICIT)
+            // 平地の速度は上げない。目標(65)は平地でも届かないので目標との差は使わず、平地の速度を
+            // 下回った分(UPHILL_ENC_TH との差)だけ足す。止まっている間(エンコーダ < UPHILL_STALL_ENC)と
+            // カーブ中(舵が大きい)は対象外にして、再発進の急加速やカーブの失敗を避ける
+            int uphillEnc = encoder.getCnt();
+            if (uphillEnc >= UPHILL_STALL_ENC && uphillEnc < UPHILL_ENC_TH && abs(msd_handle) <= UPHILL_HANDLE_MAX)
             {
-                motorSpeed = motorAcsel + (uphillDeficit - UPHILL_START_DEFICIT) * UPHILL_GAIN / 10;
+                motorSpeed = motorAcsel + (UPHILL_ENC_TH - uphillEnc) * UPHILL_GAIN;
                 if (motorSpeed > UPHILL_MAX_POWER)
                 {
                     motorSpeed = UPHILL_MAX_POWER;
@@ -1271,7 +1285,8 @@ void intTimer(void)
         // 左クランククリア処理　安定するまで少し待つ
 
         led_m(100, 1, 0, 1);
-        if (cnt1>= 410)
+        // 先輩のアドバイス: 舵を切ったあと、センターラインを検出したら復帰する(最短 CRANK_MIN_MS、最長 410ms)
+        if (cnt1 >= 410 || (cnt1 >= CRANK_MIN_MS && lineflag_center))
         {
             //while(1) motor(0, 0);
             encoder.clear();
@@ -1283,7 +1298,8 @@ void intTimer(void)
     case 41:
         // 右クランククリア処理　安定するまで少し待つ
         led_m(100, 0, 1, 1);
-        if (cnt1>= 400)
+        // 先輩のアドバイス: 舵を切ったあと、センターラインを検出したら復帰する(最短 CRANK_MIN_MS、最長 400ms)
+        if (cnt1 >= 400 || (cnt1 >= CRANK_MIN_MS && lineflag_center))
         {
            // while(1) motor(0, 0);
             encoder.clear();
@@ -1305,7 +1321,7 @@ void intTimer(void)
         // ハーフラインを読み飛ばす
 
         motor(40, 40);
-        myHandleVal = allDeviation[28] * 0.32;
+        myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * 0.32; // 偏差の行も下げる(28 から)
         handle(myHandleVal);
         if (cnt1 >= lineSkipDistance && !lineflag_left && !lineflag_right)
         {
@@ -1354,7 +1370,7 @@ void intTimer(void)
             break;
         }
         motor(60, 60);
-        myHandleVal = allDeviation[28] * 0.2;
+        myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * 0.2; // 偏差の行も下げる(28 から)
         handle(myHandleVal);
         
         break;
@@ -1912,6 +1928,7 @@ void createLineFlag(int rowNum)
     volatile int centerWidth = 40;    // 中心線があるかの検出に中心から何列のデータを使うか指定(中心線の幅数)
 
     if(pattern<=4)centerRowNum = 18;
+    else if(pattern == 53 || pattern == 54)centerRowNum = 25 + LANE_ROW_DOWN; // 中心線の行も手前にする
     else centerRowNum = 25; // ラインを検出する行数
 
     volatile int brightnessThreshold = 0; // 明るさの閾値明るさは255段階になっていて閾値より下の値が来ていた場合は切り捨てる
