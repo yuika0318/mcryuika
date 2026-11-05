@@ -94,9 +94,9 @@
 #define SPD_REF_MIN_ENC 4       // 遅い平均は、停止中・極端に遅いとき(これ未満)は更新しない(停止が多い日に平地の目安が下がり続けないように)
 #define SPD_UP_GAIN 3.0f        // 上り坂: 遅れ 1 につき足す出力(%)
 #define SPD_UP_MAX 12           // 上り坂: 足す出力の上限(%)
-#define SPD_DOWN_RATIO 2.0f     // 平地の速さの何倍より速いと下り坂とみなすか
-#define SPD_DOWN_GAIN 2.0f      // 下り坂: 超過 1 につき下げる出力(%)
-#define SPD_DOWN_MAX 25         // 下り坂: 下げる出力の上限(%)
+#define SPD_DOWN_RATIO 1.5f     // 平地の速さの何倍より速いと下り坂とみなすか
+#define SPD_DOWN_GAIN 3.0f      // 下り坂: 超過 1 につき下げる出力(%)
+#define SPD_DOWN_MAX 30         // 下り坂: 下げる出力の上限(%)
 
 //------------------------------------------------------------------//
 // Constructor
@@ -235,6 +235,7 @@ volatile bool thInit = false, thHold = false;
 volatile float trackMax = 255, trackLo = 120;
 volatile int thHoldCnt = 0;
 volatile int logThreshold = 0;
+volatile int logLeftCount = 0, logRightCount = 0, logBrightTotal = 0; // ログ専用(検出に使った左右の明るい画素数、行全体の明るい画素数)
 volatile int motorTarget; // エンコーダーのモーター目標速度
 volatile int motorAcsel;  // モーターのアクセルパワー
 volatile int motorBreake; // モーターのブレーキパワー
@@ -322,6 +323,9 @@ typedef struct
     signed int thMax;   // 線の明るさの移動平均
     signed int thLo;    // 地面の明るさの移動平均
     signed int thHoldF; // 急に暗くなったとして前の値を使ったフレームなら 1
+    signed int cntL;    // 検出に使った左側の明るい画素数
+    signed int cntR;    // 検出に使った右側の明るい画素数
+    signed int brightN; // 行全体で明るい画素数
     // signed int imageData1[160]; // 白線検出時に使用する生データ
 
     // signed int imageData2[160]; // 白線検出時に使用する生データ
@@ -619,8 +623,9 @@ int main(void)
                 {
                     fprintf(fp, "%d,", log_data[i].imageData0[t]);
                 }
-                fprintf(fp, "%d,%d,%d,%d,%d,%d,%d,", log_data[i].spdAdj, log_data[i].spdFast, log_data[i].spdRef,
-                        log_data[i].thr, log_data[i].thMax, log_data[i].thLo, log_data[i].thHoldF);
+                fprintf(fp, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,", log_data[i].spdAdj, log_data[i].spdFast, log_data[i].spdRef,
+                        log_data[i].thr, log_data[i].thMax, log_data[i].thLo, log_data[i].thHoldF,
+                        log_data[i].cntL, log_data[i].cntR, log_data[i].brightN);
 
                 fprintf(fp, "\n");
 
@@ -1016,6 +1021,9 @@ void intTimer(void)
             log_data[log_no].thMax = (int)trackMax;
             log_data[log_no].thLo = (int)trackLo;
             log_data[log_no].thHoldF = thHold ? 1 : 0;
+            log_data[log_no].cntL = logLeftCount;
+            log_data[log_no].cntR = logRightCount;
+            log_data[log_no].brightN = logBrightTotal;
             for (int i = 0; i < 160; i++)
             {
                 log_data[log_no].imageData0[i] = getImage(i, 60);
@@ -1372,16 +1380,10 @@ void intTimer(void)
             pattern = 53;
             cnt1 = 0;
         }
-        if (laneHandleVal < 0 && (lineflag_left || lineflag_cross))
-        {
-            pattern = 22;
-            break;
-        }
-        if (laneHandleVal > 0 && (lineflag_right || lineflag_cross))
-        {
-            pattern = 22;
-            break;
-        }
+        // 反対側だけが 1 フレーム映ったときにクロスとみなして 22 へ行くのは、やめた。
+        // 中心線の帯が窓に寄ってきて片側だけ満たすことがあり、左レーンチェンジが「クロス→クランク」に化けた
+        // (実車 data0051: 左を検出した直後に右だけ映った / data0056: 右の誤検出の直後に左が映った)。
+        // クロスは左右が同じフレームで両方映ったとき(lineflag_cross)だけにする
         if (lineflag_cross == 1)
         {
             pattern = 22;
@@ -2117,6 +2119,17 @@ void createLineFlag(int rowNum)
     }
     // lineflag_left = leftCount > crossCountThreshold / 2;
     // lineflag_right = rightCount > crossCountThreshold / 2;
+    logLeftCount = leftCount; // ログ用
+    logRightCount = rightCount;
+    {
+        int brightTotal = 0;
+        for (int x = 0; x < IMAGE_WIDTH; x++)
+        {
+            if (imageData[x] > brightnessThreshold)
+                brightTotal++;
+        }
+        logBrightTotal = brightTotal;
+    }
 
     // クロスライン判定(ライトラインとレフトラインが検出されてたらクロスライン判定)
     if (lineflag_right == true && lineflag_left == true)
