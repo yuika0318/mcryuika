@@ -78,32 +78,6 @@
 
 #define MAX_MOTOR_POWER 100
 
-// 上り坂の出力の引き上げ(通常トレース pattern 11)。エンコーダ値が UPHILL_ENC_TH を下回ったら、
-// 下回った分 1 につき UPHILL_GAIN %ずつ出力を足す(上限 UPHILL_MAX_POWER)。
-// UPHILL_STALL_ENC 未満(停止中)と、舵が UPHILL_HANDLE_MAX を超えるカーブ中は引き上げない
-// ハーフライン読み飛ばしのあと(53・54)に検出の行・中心線の行・偏差の行を手前へ下げる行数
-#define LANE_ROW_DOWN 12
-// 通常トレース(pattern 11)のクロス/ハーフライン検出の幅の余裕。大きいほど緩い
-// (左右それぞれ 27 画素のうち 26 画素超が必要だった条件を緩める。4 で 24 超、8 で 22 超)
-#define HALF_LINE_LOOSEN 0
-
-// 上り坂の引き上げが終わってから、ハーフライン/クロスの検出を無視し続けるフレーム数(1 フレーム約 17ms)
-#define UPHILL_MASK_FRAMES 10
-// 通常トレースの線の明るさのしきい値(最大輝度に対する比)。下げるほど検出されやすい
-#define LINE_BRIGHT_RATIO 0.90f
-// 通常トレースの舵のゲイン
-#define TRACE_GAIN 0.26f
-// きついカーブの追加ゲイン。偏差が TRACE_BIG_DEV を超えた分に TRACE_BIG_GAIN をかけて足す
-#define TRACE_BIG_DEV 30
-#define TRACE_BIG_GAIN 0.25f
-#define TRACE_HANDLE_MAX 27
-
-#define UPHILL_ENC_TH 18
-#define UPHILL_STALL_ENC 3
-#define UPHILL_HANDLE_MAX 8
-#define UPHILL_GAIN 2
-#define UPHILL_MAX_POWER 95
-
 //------------------------------------------------------------------//
 // Constructor
 //------------------------------------------------------------------//
@@ -234,9 +208,6 @@ volatile int msd_handle, msd_l, msd_r;
 // ここから自作のグローバル変数を追加
 //------------------------------------------------------------------//
 volatile int motorSpeed;  // モーター出力指示の変数
-volatile int lineRunLeft = 0, lineRunRight = 0, lineRunCross = 0; // 左/右/クロス判定が続いているフレーム数
-volatile int uphillMaskFrames = 0; // 上り坂の引き上げの後、検出を無視する残りフレーム数
-volatile int logRawFlags = 0, logLeftCount = 0, logRightCount = 0, logUphillBoost = 0; // ログ専用
 volatile int motorTarget; // エンコーダーのモーター目標速度
 volatile int motorAcsel;  // モーターのアクセルパワー
 volatile int motorBreake; // モーターのブレーキパワー
@@ -316,13 +287,6 @@ typedef struct
     // int senn(int linegyou)関数内で直接取得
     // ログ取得用(生データ)
     signed int imageData0[160]; // 白線検出時に使用する生データ
-    // 以下は列の位置を変えないよう、画像データのあとに足したログ(列 173 以降)
-    signed int rawFlags;     // 3 フレーム連続の判定を通す前の左/クロス/右(ビット 0/1/2)
-    signed int runLeft;      // 左判定が続いているフレーム数
-    signed int runRight;     // 右判定が続いているフレーム数
-    signed int countLeft;    // 左側の明るい画素数(27 中)
-    signed int countRight;   // 右側の明るい画素数(27 中)
-    signed int uphillBoost;  // 上り坂の引き上げ量(出力 - 82)
     // signed int imageData1[160]; // 白線検出時に使用する生データ
 
     // signed int imageData2[160]; // 白線検出時に使用する生データ
@@ -620,9 +584,6 @@ int main(void)
                 {
                     fprintf(fp, "%d,", log_data[i].imageData0[t]);
                 }
-                fprintf(fp, "%d,%d,%d,%d,%d,%d,",
-                        log_data[i].rawFlags, log_data[i].runLeft, log_data[i].runRight,
-                        log_data[i].countLeft, log_data[i].countRight, log_data[i].uphillBoost);
 
                 fprintf(fp, "\n");
 
@@ -979,40 +940,9 @@ void intTimer(void)
         // }
         // else
         // {
-        // 先輩のアドバイス: 53・54(ハーフライン読み飛ばしのあと)は検出の行を手前に下げる。
-        // 上げたままだと奥のセンターラインに吸われて、レーンチェンジがきれいにならない
         if(pattern<=4)createLineFlag(18);
-        else if(pattern == 53 || pattern == 54)createLineFlag(24 + LANE_ROW_DOWN);
         else createLineFlag(24); // ラインを検出する行数)
                             // }
-
-        // 坂の上り口・下り口は、カメラの向きが変わって 1 フレームだけ全幅が明るくなり、ハーフライン/クロスを
-        // 誤検出する(実車 data0037)。通常トレース(11)では、止まっている間(エンコーダ < UPHILL_STALL_ENC)と、
-        // 上り坂の引き上げ中・その後 UPHILL_MASK_FRAMES フレームは、検出として扱わない。
-        // 3 フレーム連続を条件にする方法は、本物のクロスも 1 フレームしか映らず落ちたので使わない
-        // (実車 data0041: 本物のクロスの前後のフレームは 0〜9 画素)
-        logRawFlags = (lineflag_left ? 1 : 0) | (lineflag_cross ? 2 : 0) | (lineflag_right ? 4 : 0);
-        lineRunLeft = lineflag_left ? lineRunLeft + 1 : 0;
-        lineRunRight = lineflag_right ? lineRunRight + 1 : 0;
-        lineRunCross = lineflag_cross ? lineRunCross + 1 : 0;
-        if (logUphillBoost > 0)
-        {
-            uphillMaskFrames = UPHILL_MASK_FRAMES;
-        }
-        else if (uphillMaskFrames > 0)
-        {
-            uphillMaskFrames--;
-        }
-        if (pattern == 11)
-        {
-            bool lineIgnore = encoder.getCnt() < UPHILL_STALL_ENC || uphillMaskFrames > 0;
-            if (lineIgnore)
-            {
-                lineflag_left = false;
-                lineflag_right = false;
-                lineflag_cross = false;
-            }
-        }
         createHandleVal();
 
         break;
@@ -1042,12 +972,6 @@ void intTimer(void)
             log_data[log_no].flagS = lineflag_center; // センターライン検出フラグを作ったら追加
 
             log_data[log_no].total = encoder.getTotalCount();
-            log_data[log_no].rawFlags = logRawFlags;
-            log_data[log_no].runLeft = lineRunLeft;
-            log_data[log_no].runRight = lineRunRight;
-            log_data[log_no].countLeft = logLeftCount;
-            log_data[log_no].countRight = logRightCount;
-            log_data[log_no].uphillBoost = logUphillBoost;
             for (int i = 0; i < 160; i++)
             {
                 log_data[log_no].imageData0[i] = getImage(i, 60);
@@ -1207,20 +1131,18 @@ void intTimer(void)
                 pattern = 21;
             }
         
-            // クロスのときは右・左のハーフライン処理に進まない(以前は続けて if だったため、クロスが 1 フレームしか
-            // 映らないと左ハーフラインとして 51 に上書きされ、左クランクを誤認した: 実車 data0045)
-            else if (lineflag_right)
+            if (lineflag_right)
             {
                 encoder.clear();
                 pattern = 51;
                 laneStraightMotorPower = 80;
                 laneDistance = 125;
 
-                laneHandleVal = -18;
-                laneMotorPowerLeft = 75;
-                laneMotorPowerRight = -15;
+                laneHandleVal = -20;
+                laneMotorPowerLeft = 85;
+                laneMotorPowerRight = -20;
             }
-            else if (lineflag_left)
+            if (lineflag_left)
             {
                 encoder.clear();
                 pattern = 51;
@@ -1241,20 +1163,6 @@ void intTimer(void)
         if (motorTarget >= encoder.getCnt()) // 加速用制御
         {
             motorSpeed = motorAcsel;
-            // 上り坂: 目標より大きく遅れているときは、遅れた分だけ出力を足して速度を保つ
-            // (固定出力のままだと坂で速度が落ちたまま戻らない)
-            // 平地の速度は上げない。目標(65)は平地でも届かないので目標との差は使わず、平地の速度を
-            // 下回った分(UPHILL_ENC_TH との差)だけ足す。止まっている間(エンコーダ < UPHILL_STALL_ENC)と
-            // カーブ中(舵が大きい)は対象外にして、再発進の急加速やカーブの失敗を避ける
-            int uphillEnc = encoder.getCnt();
-            if (uphillEnc >= UPHILL_STALL_ENC && uphillEnc < UPHILL_ENC_TH && abs(msd_handle) <= UPHILL_HANDLE_MAX)
-            {
-                motorSpeed = motorAcsel + (UPHILL_ENC_TH - uphillEnc) * UPHILL_GAIN;
-                if (motorSpeed > UPHILL_MAX_POWER)
-                {
-                    motorSpeed = UPHILL_MAX_POWER;
-                }
-            }
         }
         else if (motorTarget <= encoder.getCnt()) // 減速制御用
         {
@@ -1264,22 +1172,8 @@ void intTimer(void)
         {
             motorSpeed = motorNul;
         }
-        logUphillBoost = motorSpeed - motorAcsel;
         motor(motorSpeed, motorSpeed);
-        myHandleVal = allDeviation[23] * TRACE_GAIN; // 0.288 から下げた(ふらつき: 実車 data0041, 0042)
-        // きついカーブ(偏差が大きい)では、ゲインを下げたぶん舵が足りず曲がれなかった(実車 data0044: 偏差 50〜67 で舵 17)。
-        // 偏差が TRACE_BIG_DEV を超えた分だけ、追加のゲインをかける(舵の上限は TRACE_HANDLE_MAX)
-        {
-            int bigDev = allDeviation[23];
-            if (bigDev > TRACE_BIG_DEV)
-                myHandleVal += (bigDev - TRACE_BIG_DEV) * TRACE_BIG_GAIN;
-            else if (bigDev < -TRACE_BIG_DEV)
-                myHandleVal += (bigDev + TRACE_BIG_DEV) * TRACE_BIG_GAIN;
-            if (myHandleVal > TRACE_HANDLE_MAX)
-                myHandleVal = TRACE_HANDLE_MAX;
-            if (myHandleVal < -TRACE_HANDLE_MAX)
-                myHandleVal = -TRACE_HANDLE_MAX;
-        }
+        myHandleVal = allDeviation[23] * 0.28;
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= 1120 * 200)
@@ -1342,7 +1236,7 @@ void intTimer(void)
             cnt1 = 0;
             led_m(100, 0, 1, 1);
             handle(-22);
-            motor(100, -95);
+            motor(100, -90);
             pattern = 41;
             encoder.clear();
             break;
@@ -1360,8 +1254,6 @@ void intTimer(void)
         // 左クランククリア処理　安定するまで少し待つ
 
         led_m(100, 1, 0, 1);
-        // センターライン検出での早期復帰は、曲がり切る前(約 280ms)に戻って曲がらなかったため外した(実車 data0032)。
-        // 時間だけで戻す(元の 410ms)
         if (cnt1>= 410)
         {
             //while(1) motor(0, 0);
@@ -1374,7 +1266,6 @@ void intTimer(void)
     case 41:
         // 右クランククリア処理　安定するまで少し待つ
         led_m(100, 0, 1, 1);
-        // センターライン検出での早期復帰は外した(31 と同じ理由)。時間だけで戻す(元の 400ms)
         if (cnt1>= 400)
         {
            // while(1) motor(0, 0);
@@ -1397,7 +1288,7 @@ void intTimer(void)
         // ハーフラインを読み飛ばす
 
         motor(40, 40);
-        myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * 0.32; // 偏差の行も下げる(28 から)
+        myHandleVal = allDeviation[28] * 0.32;
         handle(myHandleVal);
         if (cnt1 >= lineSkipDistance && !lineflag_left && !lineflag_right)
         {
@@ -1446,7 +1337,7 @@ void intTimer(void)
             break;
         }
         motor(60, 60);
-        myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * 0.2; // 偏差の行も下げる(28 から)
+        myHandleVal = allDeviation[28] * 0.2;
         handle(myHandleVal);
         
         break;
@@ -2000,11 +1891,10 @@ volatile int centerRowNum;
 void createLineFlag(int rowNum)
 {
     static int crossDetectCount=0;
-    volatile int crosslineWidth = 55; //48 クロスラインの検出に中心から何列のデータを使うか指定(コースの幅より外側のデータを使わないため)
+    volatile int crosslineWidth = 58; //48 クロスラインの検出に中心から何列のデータを使うか指定(コースの幅より外側のデータを使わないため)
     volatile int centerWidth = 40;    // 中心線があるかの検出に中心から何列のデータを使うか指定(中心線の幅数)
 
     if(pattern<=4)centerRowNum = 18;
-    else if(pattern == 53 || pattern == 54)centerRowNum = 25 + LANE_ROW_DOWN; // 中心線の行も手前にする
     else centerRowNum = 25; // ラインを検出する行数
 
     volatile int brightnessThreshold = 0; // 明るさの閾値明るさは255段階になっていて閾値より下の値が来ていた場合は切り捨てる
@@ -2018,8 +1908,7 @@ void createLineFlag(int rowNum)
     volatile int rightCount = 0;  // 画像の右側に閾値以上の値がどれくらいあるかをカウントする
     volatile int centerCount = 0; // 画像のセンターライン付近に閾値以上の値がどれくらいあるかをカウントする
     if(pattern<=4)crossCountThreshold = crosslineWidth - 25; 
-    else if(pattern == 11) crossCountThreshold = crosslineWidth - 3 - HALF_LINE_LOOSEN; // ハーフライン・クロス・クランクの検出を緩める(0 で元の厳しさ。22・23 は緩めると右クランクを左と誤認する: 実車 data0038, 0039)
-    else crossCountThreshold = crosslineWidth - 3; // 画像のクロスラインのカウント数の閾値
+    else crossCountThreshold = crosslineWidth - 3.5; // 画像のクロスラインのカウント数の閾値
     //volatile int crossCountThreshold=22;
     volatile int centerCountThreshold = 3;                // 画像のセンターラインのカウント数の閾値
 
@@ -2044,8 +1933,7 @@ void createLineFlag(int rowNum)
     }
    // brightnessThreshold = maxBrightness * 0.985;//1.0;//0.98;//84
    if(pattern<=4) brightnessThreshold = maxBrightness * 0.57;
-   else if(pattern == 11) brightnessThreshold = maxBrightness * LINE_BRIGHT_RATIO; // 通常トレースだけ下げる(元 0.94)
-   else brightnessThreshold = maxBrightness * 0.94;
+   else brightnessThreshold = maxBrightness * 0.938;
     for (int y = rowNum; y < rowNum + 4; y++)
     {
         for (int x = 0; x < IMAGE_WIDTH; x++)
@@ -2091,8 +1979,6 @@ void createLineFlag(int rowNum)
         }
     }
 
-    logLeftCount = leftCount;   // ログ用: 閾値を決めるための左右の明るい画素数
-    logRightCount = rightCount;
     if (rightCount > crossCountThreshold / 2)
     {
         lineflag_right = true;
