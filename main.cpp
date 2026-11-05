@@ -87,8 +87,12 @@
 // (左右それぞれ 27 画素のうち 26 画素超が必要だった条件を緩める。4 で 24 超、8 で 22 超)
 #define HALF_LINE_LOOSEN 0
 
-// 通常トレースでハーフライン/クロスを検出として扱うのに必要な、連続フレーム数(1 フレーム約 17ms)
-#define LINE_CONFIRM_FRAMES 3
+// 上り坂の引き上げが終わってから、ハーフライン/クロスの検出を無視し続けるフレーム数(1 フレーム約 17ms)
+#define UPHILL_MASK_FRAMES 10
+// 通常トレースの線の明るさのしきい値(最大輝度に対する比)。下げるほど検出されやすい
+#define LINE_BRIGHT_RATIO 0.90f
+// 通常トレースの舵のゲイン
+#define TRACE_GAIN 0.26f
 
 #define UPHILL_ENC_TH 18
 #define UPHILL_STALL_ENC 3
@@ -227,6 +231,7 @@ volatile int msd_handle, msd_l, msd_r;
 //------------------------------------------------------------------//
 volatile int motorSpeed;  // モーター出力指示の変数
 volatile int lineRunLeft = 0, lineRunRight = 0, lineRunCross = 0; // 左/右/クロス判定が続いているフレーム数
+volatile int uphillMaskFrames = 0; // 上り坂の引き上げの後、検出を無視する残りフレーム数
 volatile int logRawFlags = 0, logLeftCount = 0, logRightCount = 0, logUphillBoost = 0; // ログ専用
 volatile int motorTarget; // エンコーダーのモーター目標速度
 volatile int motorAcsel;  // モーターのアクセルパワー
@@ -978,21 +983,31 @@ void intTimer(void)
                             // }
 
         // 坂の上り口・下り口は、カメラの向きが変わって 1 フレームだけ全幅が明るくなり、ハーフライン/クロスを
-        // 誤検出する(実車 data0037)。通常トレース(11)では、同じ判定が LINE_CONFIRM_FRAMES フレーム続き、
-        // かつ止まっていない(エンコーダ >= UPHILL_STALL_ENC)ときだけ検出として扱う
+        // 誤検出する(実車 data0037)。通常トレース(11)では、止まっている間(エンコーダ < UPHILL_STALL_ENC)と、
+        // 上り坂の引き上げ中・その後 UPHILL_MASK_FRAMES フレームは、検出として扱わない。
+        // 3 フレーム連続を条件にする方法は、本物のクロスも 1 フレームしか映らず落ちたので使わない
+        // (実車 data0041: 本物のクロスの前後のフレームは 0〜9 画素)
         logRawFlags = (lineflag_left ? 1 : 0) | (lineflag_cross ? 2 : 0) | (lineflag_right ? 4 : 0);
         lineRunLeft = lineflag_left ? lineRunLeft + 1 : 0;
         lineRunRight = lineflag_right ? lineRunRight + 1 : 0;
         lineRunCross = lineflag_cross ? lineRunCross + 1 : 0;
+        if (logUphillBoost > 0)
+        {
+            uphillMaskFrames = UPHILL_MASK_FRAMES;
+        }
+        else if (uphillMaskFrames > 0)
+        {
+            uphillMaskFrames--;
+        }
         if (pattern == 11)
         {
-            bool lineStopped = encoder.getCnt() < UPHILL_STALL_ENC;
-            if (lineRunLeft < LINE_CONFIRM_FRAMES || lineStopped)
+            bool lineIgnore = encoder.getCnt() < UPHILL_STALL_ENC || uphillMaskFrames > 0;
+            if (lineIgnore)
+            {
                 lineflag_left = false;
-            if (lineRunRight < LINE_CONFIRM_FRAMES || lineStopped)
                 lineflag_right = false;
-            if (lineRunCross < LINE_CONFIRM_FRAMES || lineStopped)
                 lineflag_cross = false;
+            }
         }
         createHandleVal();
 
@@ -1245,7 +1260,7 @@ void intTimer(void)
         }
         logUphillBoost = motorSpeed - motorAcsel;
         motor(motorSpeed, motorSpeed);
-        myHandleVal = allDeviation[23] * 0.288;
+        myHandleVal = allDeviation[23] * TRACE_GAIN; // 0.288 から下げた(ふらつき: 実車 data0041, 0042)
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= 1120 * 200)
@@ -2010,6 +2025,7 @@ void createLineFlag(int rowNum)
     }
    // brightnessThreshold = maxBrightness * 0.985;//1.0;//0.98;//84
    if(pattern<=4) brightnessThreshold = maxBrightness * 0.57;
+   else if(pattern == 11) brightnessThreshold = maxBrightness * LINE_BRIGHT_RATIO; // 通常トレースだけ下げる(元 0.94)
    else brightnessThreshold = maxBrightness * 0.94;
     for (int y = rowNum; y < rowNum + 4; y++)
     {
