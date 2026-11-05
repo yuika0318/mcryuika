@@ -1256,10 +1256,10 @@ void intTimer(void)
                 laneStraightMotorPower = 80;
                 laneDistance = 140;
 
-                laneHandleVal = 20;
-                laneMotorPowerLeft = -23;
+                laneHandleVal = 21;
+                laneMotorPowerLeft = 40;
                 laneMotorPowerRight = 85;
-                laneCounterMotorPowerRight = 0; // 左レーンは従来どおり(右モータ 0)。以前から実際は 0 で動いていた
+                laneCounterMotorPowerRight = 85; // 旋回(55)で実際に使う右モータ(以前は 0 だった)
             }
         }
         
