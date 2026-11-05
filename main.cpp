@@ -1232,9 +1232,10 @@ void intTimer(void)
                 laneStraightMotorPower = 80;
                 laneDistance = 125;
 
-                laneHandleVal = -20;
-                laneMotorPowerLeft = 85;
+                laneHandleVal = -21;
+                laneMotorPowerLeft = 80;
                 laneMotorPowerRight = -20;
+                laneCounterMotorPowerRight = -20; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
             }
             else if (lineflag_left)
             {
@@ -1246,6 +1247,7 @@ void intTimer(void)
                 laneHandleVal = 23;
                 laneMotorPowerLeft = -23;
                 laneMotorPowerRight = 85;
+                laneCounterMotorPowerRight = 0; // 左レーンは従来どおり(右モータ 0)。以前から実際は 0 で動いていた
             }
         }
         
