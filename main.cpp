@@ -83,7 +83,8 @@
 #define TH_ALPHA 0.05f      // 線・地面の明るさの移動平均の係数(1 フレームごと。時定数 約 0.3s)
 #define TH_DARK_DROP 0.6f   // 最大輝度がこの倍率より急に下がったフレームは、平均を更新せず前の値を使う
 #define TH_HOLD_MAX 40      // 上の状態がこのフレーム数(約 0.7s)続いたら、本当に暗くなったとみて追従する
-#define TH_MIN_GAP 20       // しきい値は地面の明るさより最低でもこれだけ高くする
+#define TH_GLARE_PIXELS 80  // 行全体で明るい画素がこれより多いフレームは、一面の明るさ(線ではない)として検出しない
+#define TH_MIN_GAP 20      // しきい値は地面の明るさより最低でもこれだけ高くする
 
 // 坂の速度制御(通常トレース pattern 11)。詳しくは pattern 11 のコメント
 #define SPD_FAST_ALPHA 0.0025f  // 速い平均の係数(1ms ごと。時定数 約 400ms)
@@ -235,6 +236,8 @@ volatile bool thInit = false, thHold = false;
 volatile float trackMax = 255, trackLo = 120;
 volatile int thHoldCnt = 0;
 volatile int logThreshold = 0;
+volatile bool thGlare = false;                                    // 行全体が一面に明るい(線ではない)フレーム
+volatile int logGlareCount = 0, logLeftCount = 0, logRightCount = 0; // ログ専用
 volatile int motorTarget; // エンコーダーのモーター目標速度
 volatile int motorAcsel;  // モーターのアクセルパワー
 volatile int motorBreake; // モーターのブレーキパワー
@@ -322,6 +325,9 @@ typedef struct
     signed int thMax;   // 線の明るさの移動平均
     signed int thLo;    // 地面の明るさの移動平均
     signed int thHoldF; // 急に暗くなったとして前の値を使ったフレームなら 1
+    signed int cntL;    // 検出に使った左側の明るい画素数
+    signed int cntR;    // 検出に使った右側の明るい画素数
+    signed int glareN;  // 行全体で明るい画素数(一面の明るさの判定用)
     // signed int imageData1[160]; // 白線検出時に使用する生データ
 
     // signed int imageData2[160]; // 白線検出時に使用する生データ
@@ -619,8 +625,9 @@ int main(void)
                 {
                     fprintf(fp, "%d,", log_data[i].imageData0[t]);
                 }
-                fprintf(fp, "%d,%d,%d,%d,%d,%d,%d,", log_data[i].spdAdj, log_data[i].spdFast, log_data[i].spdRef,
-                        log_data[i].thr, log_data[i].thMax, log_data[i].thLo, log_data[i].thHoldF);
+                fprintf(fp, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,", log_data[i].spdAdj, log_data[i].spdFast, log_data[i].spdRef,
+                        log_data[i].thr, log_data[i].thMax, log_data[i].thLo, log_data[i].thHoldF,
+                        log_data[i].cntL, log_data[i].cntR, log_data[i].glareN);
 
                 fprintf(fp, "\n");
 
@@ -1016,6 +1023,9 @@ void intTimer(void)
             log_data[log_no].thMax = (int)trackMax;
             log_data[log_no].thLo = (int)trackLo;
             log_data[log_no].thHoldF = thHold ? 1 : 0;
+            log_data[log_no].cntL = logLeftCount;
+            log_data[log_no].cntR = logRightCount;
+            log_data[log_no].glareN = logGlareCount;
             for (int i = 0; i < 160; i++)
             {
                 log_data[log_no].imageData0[i] = getImage(i, 60);
@@ -2009,6 +2019,7 @@ void createLineFlag(int rowNum)
         }
     }
    // brightnessThreshold = maxBrightness * 0.985;//1.0;//0.98;//84
+   thGlare = false;
    if(pattern<=4) brightnessThreshold = maxBrightness * 0.57;
    else
    {
@@ -2040,8 +2051,27 @@ void createLineFlag(int rowNum)
            trackLo = frameLo;
            thInit = true;
        }
-       thHold = (maxBrightness < trackMax * TH_DARK_DROP);
-       if (thHold)
+       // 下り坂の下りで、先のほうが一面に明るくなると、行全体が「線」に見えて誤検出する(実車 data0052)。
+       // 本物のハーフライン/クロスは、行全体で明るい画素が約 35〜45 本だが、一面の明るさでは 100 本を超える。
+       // 前フレームまでの平均で決めたしきい値で数えて、TH_GLARE_PIXELS 本を超えたら「一面の明るさ」とみなし、
+       // このフレームの検出は無効にし、平均も更新しない
+       {
+           float prelim = trackLo + (trackMax - trackLo) * TH_RATIO;
+           int glareN = 0;
+           for (int x = 0; x < IMAGE_WIDTH; x++)
+           {
+               if (bigImageData[x][rowNum] > prelim)
+                   glareN++;
+           }
+           thGlare = (glareN > TH_GLARE_PIXELS);
+           logGlareCount = glareN;
+       }
+       thHold = (maxBrightness < trackMax * TH_DARK_DROP) || thGlare;
+       if (thGlare)
+       {
+           thHoldCnt = 0; // 一面の明るさのあいだは、暗さによる「本当に暗くなった」判断も進めない
+       }
+       else if (thHold)
        {
            thHoldCnt++;
            if (thHoldCnt > TH_HOLD_MAX)
@@ -2117,6 +2147,13 @@ void createLineFlag(int rowNum)
     }
     // lineflag_left = leftCount > crossCountThreshold / 2;
     // lineflag_right = rightCount > crossCountThreshold / 2;
+    logLeftCount = leftCount; // ログ用: 検出に使った左右の明るい画素数
+    logRightCount = rightCount;
+    if (thGlare)
+    {
+        lineflag_left = false; // 一面の明るさ(下り坂の先など)は線ではない
+        lineflag_right = false;
+    }
 
     // クロスライン判定(ライトラインとレフトラインが検出されてたらクロスライン判定)
     if (lineflag_right == true && lineflag_left == true)
