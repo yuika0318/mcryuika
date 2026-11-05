@@ -86,7 +86,13 @@
 // レーンチェンジ(53〜55)で検出の行・中心線の行・偏差の行を手前に下げる行数
 #define LANE_ROW_DOWN 12
 // レーンチェンジの旋回(55)で、センターラインが見えても復帰してよくなる最短時間(ms)
-#define LANE_MIN_MS 50
+#define LANE_MIN_MS 70
+// レーンチェンジ(52・53)の舵のゲイン。手前の行(近く)を見ているので、通常より下げる
+#define LANE_GAIN_52 0.25f
+#define LANE_GAIN_53 0.15f
+// 右だけ映った弱い線をクロスの一部とみなす判定は、普通に走っている(エンコーダがこれ以上)ときだけ。
+// 止まっている間は、坂の終わりで画像が崩れて偽の線を拾う(実車 data0087: 坂の終わりでエンコーダ 0 のまま右 29 が出て、クロス扱いで 22・23 に入り 1.5 秒迷った)
+#define LINE_PARTIAL_MIN_ENC 8
 // 左クランクの時間(ms)
 #define CRANK_LEFT_MS 460
 // 右だけ映ったとき、行全体の明るい画素数がこれ未満ならノイズとして無視する
@@ -1213,11 +1219,15 @@ void intTimer(void)
             {
                 lineflag_right = false;
             }
-            if (!lineflag_cross && lineflag_right && !lineflag_left && logBrightTotal < HALF_N_MIN)
+            if (!lineflag_cross && lineflag_right && !lineflag_left && logBrightTotal < HALF_N_MIN && encoder.getCnt() >= LINE_PARTIAL_MIN_ENC)
             {
                 lineflag_cross = true;
                 lineflag_left = false;
                 lineflag_right = false;
+            }
+            else if (!lineflag_cross && lineflag_right && !lineflag_left && logBrightTotal < HALF_N_MIN)
+            {
+                lineflag_right = false; // 遅い・止まっているあいだの弱い右だけは、クロスの一部かノイズか分からないので見送る
             }
             if (lineflag_cross)
             {
@@ -1232,7 +1242,7 @@ void intTimer(void)
                 laneStraightMotorPower = 80;
                 laneDistance = 125;
 
-                laneHandleVal = -21;
+                laneHandleVal = -18;
                 laneMotorPowerLeft = 80;
                 laneMotorPowerRight = -5;
                 laneCounterMotorPowerRight = -5; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
@@ -1244,7 +1254,7 @@ void intTimer(void)
                 laneStraightMotorPower = 80;
                 laneDistance = 140;
 
-                laneHandleVal = 23;
+                laneHandleVal = 18;
                 laneMotorPowerLeft = -23;
                 laneMotorPowerRight = 85;
                 laneCounterMotorPowerRight = 0; // 左レーンは従来どおり(右モータ 0)。以前から実際は 0 で動いていた
@@ -1422,7 +1432,7 @@ void intTimer(void)
         // ハーフラインを読み飛ばす
 
         motor(40, 40);
-        myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * 0.32; // 偏差の行も近くにする
+        myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * LANE_GAIN_52; // 偏差の行も近くにする。近くを見ているのでゲインを下げた(先輩のアドバイス。元 0.32)
         handle(myHandleVal);
         if (cnt1 >= lineSkipDistance && !lineflag_left && !lineflag_right)
         {
@@ -1465,7 +1475,7 @@ void intTimer(void)
             break;
         }
         motor(60, 60);
-        myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * 0.2; // 偏差の行も近くにする
+        myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * LANE_GAIN_53; // 偏差の行も近くにする。近くを見ているのでゲインを下げた(先輩のアドバイス。元 0.2)
         handle(myHandleVal);
         
         break;
