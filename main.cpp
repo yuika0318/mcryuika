@@ -83,6 +83,11 @@
 #define LINE_DETECT_WAIT_MS 350
 // 片側だけ映った線の「行全体の明るい画素数」がこれ未満なら、ハーフラインではなくクロスの一部とみなす
 #define HALF_N_MIN 85
+// 検出を有効にする最低のエンコーダ値。止まっている間(上り坂で登れず止まったときなど)は、画像が崩れて偽の線を拾う
+// (実車 data0077: 坂で止まってエンコーダ 0 のまま右が 5→29 とゆっくり増え、クロス扱いで左クランクになった)
+#define LINE_MIN_ENC 3
+// 右だけ映った弱い線をクロスの一部とみなす判定は、普通に走っている(エンコーダがこれ以上)ときだけ
+#define LINE_PARTIAL_MIN_ENC 8
 // レーンチェンジ(53〜55)で検出の行・中心線の行・偏差の行を手前に下げる行数
 #define LANE_ROW_DOWN 12
 // レーンチェンジの旋回(55)で、センターラインが見えても復帰してよくなる最短時間(ms)
@@ -1200,7 +1205,7 @@ void intTimer(void)
         crankMotorPowerIN = 40;
         // 検出を始めるまでの待ち時間。900ms だと、レーンチェンジの 450ms 後に来た右クランクのクロスを見逃した
         // (実車 data0066)。待ち時間の直後 300〜900ms に偽の線は出ていなかったので、LINE_DETECT_WAIT_MS に短くした
-        if(cnt1>LINE_DETECT_WAIT_MS)
+        if(cnt1>LINE_DETECT_WAIT_MS && encoder.getCnt() >= LINE_MIN_ENC)
         {
             // クロスの片側だけが映ることがある(車が線から外れているとき。data0065: 右 29・左 0・行全体 61、
             // data0066: 右 29・左 2・行全体 65)。本物のハーフラインは行全体が 100〜121、クロスは 130〜154 なので、
@@ -1211,11 +1216,15 @@ void intTimer(void)
             {
                 lineflag_right = false;
             }
-            if (!lineflag_cross && lineflag_right && !lineflag_left && logBrightTotal < HALF_N_MIN)
+            if (!lineflag_cross && lineflag_right && !lineflag_left && logBrightTotal < HALF_N_MIN && encoder.getCnt() >= LINE_PARTIAL_MIN_ENC)
             {
                 lineflag_cross = true;
                 lineflag_left = false;
                 lineflag_right = false;
+            }
+            else if (!lineflag_cross && lineflag_right && !lineflag_left && logBrightTotal < HALF_N_MIN)
+            {
+                lineflag_right = false; // 遅いあいだの弱い右だけは、クロスの一部かノイズか分からないので、見送る
             }
             if (lineflag_cross)
             {
@@ -1230,8 +1239,8 @@ void intTimer(void)
                 laneStraightMotorPower = 80;
                 laneDistance = 125;
 
-                laneHandleVal = -20;
-                laneMotorPowerLeft = 85;
+                laneHandleVal = -23; // 右レーン後に線が右へ寄った(偏差 -30〜-37)ので強める(元 -20)
+                laneMotorPowerLeft = 90; // 元 85
                 laneMotorPowerRight = -20;
             }
             else if (lineflag_left)
@@ -1241,8 +1250,8 @@ void intTimer(void)
                 laneStraightMotorPower = 80;
                 laneDistance = 140;
 
-                laneHandleVal = 23;
-                laneMotorPowerLeft = -23;
+                laneHandleVal = 20; // 左レーン後に線が右へ寄った(偏差 -54〜-68)ので弱める(元 23)
+                laneMotorPowerLeft = -10; // 元 -23
                 laneMotorPowerRight = 85;
             }
         }
