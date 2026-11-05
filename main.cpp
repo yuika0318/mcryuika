@@ -98,9 +98,10 @@
 #define SPD_REF_MIN_ENC 4       // 遅い平均は、停止中・極端に遅いとき(これ未満)は更新しない(停止が多い日に平地の目安が下がり続けないように)
 #define SPD_UP_GAIN 3.0f        // 上り坂: 遅れ 1 につき足す出力(%)
 #define SPD_UP_MAX 12           // 上り坂: 足す出力の上限(%)
-#define SPD_DOWN_RATIO 1.5f     // 平地の速さの何倍より速いと下り坂とみなすか
-#define SPD_DOWN_GAIN 3.0f      // 下り坂: 超過 1 につき下げる出力(%)
-#define SPD_DOWN_MAX 30         // 下り坂: 下げる出力の上限(%)
+#define SPD_DOWN_RATIO 1.7f     // 平地の速さの何倍より速いと下り坂とみなすか
+#define SPD_DOWN_GAIN 6.0f      // 下り坂: 超過 1 につき下げる出力(%)。下げ幅が出力(82)を超えると逆転ブレーキになる
+#define SPD_DOWN_MAX 110        // 下り坂: 下げる出力の上限(%)。82 - 110 = -28 まで(逆転ブレーキ)
+#define SPD_DOWN_ALPHA 0.01f    // 下り坂の判定用の速い平均の係数(1ms ごと。時定数 約 100ms。坂を下って速くなるのに素早く反応させる)
 
 //------------------------------------------------------------------//
 // Constructor
@@ -232,7 +233,7 @@ volatile int msd_handle, msd_l, msd_r;
 // ここから自作のグローバル変数を追加
 //------------------------------------------------------------------//
 volatile int motorSpeed;  // モーター出力指示の変数
-volatile float spdFast = SPD_REF_INIT, spdRef = SPD_REF_INIT;      // 坂の速度制御の移動平均(速い平均・遅い平均)
+volatile float spdFast = SPD_REF_INIT, spdRef = SPD_REF_INIT, spdDown = SPD_REF_INIT;      // 坂の速度制御の移動平均(速い平均・遅い平均)
 volatile int logSpdAdj = 0, logSpdFast = 0, logSpdRef = 0; // ログ専用
 // 線の明るさのしきい値の自動調整(createLineFlag)。詳しくは createLineFlag のコメント
 volatile bool thInit = false, thHold = false;
@@ -1185,8 +1186,9 @@ void intTimer(void)
         {
             // クロスの片側だけが映ることがある(車が線から外れているとき。data0065: 右 29・左 0・行全体 61、
             // data0066: 右 29・左 2・行全体 65)。本物のハーフラインは行全体が 100〜121、クロスは 130〜154 なので、
-            // 片側だけでも行全体が HALF_N_MIN 未満なら、ハーフラインではなく「クロスの一部」としてクロス扱いにする
-            if (!lineflag_cross && (lineflag_left || lineflag_right) && logBrightTotal < HALF_N_MIN)
+            // 右だけの場合に限り、行全体が HALF_N_MIN 未満なら「クロスの一部」としてクロス扱いにする。左だけは対象外
+            // (左レーンチェンジの線は行全体が 41〜48 と少ないため、対象にすると左レーンチェンジがクロスに化けた: data0067)
+            if (!lineflag_cross && lineflag_right && !lineflag_left && logBrightTotal < HALF_N_MIN)
             {
                 lineflag_cross = true;
                 lineflag_left = false;
@@ -1248,6 +1250,7 @@ void intTimer(void)
         {
             float encNow = (float)encoder.getCnt();
             spdFast += (encNow - spdFast) * SPD_FAST_ALPHA;
+            spdDown += (encNow - spdDown) * SPD_DOWN_ALPHA;
             if (abs(msd_handle) <= SPD_REF_HANDLE_MAX && encNow >= SPD_REF_MIN_ENC)
             {
                 spdRef += (encNow - spdRef) * SPD_REF_ALPHA;
@@ -1261,9 +1264,9 @@ void intTimer(void)
                 if (adj > SPD_UP_MAX)
                     adj = SPD_UP_MAX;
             }
-            else if (spdFast > downTh)
+            else if (spdDown > downTh)
             {
-                adj = -(int)((spdFast - downTh) * SPD_DOWN_GAIN);
+                adj = -(int)((spdDown - downTh) * SPD_DOWN_GAIN);
                 if (adj < -SPD_DOWN_MAX)
                     adj = -SPD_DOWN_MAX;
             }
