@@ -78,6 +78,13 @@
 
 #define MAX_MOTOR_POWER 100
 
+// 線の明るさのしきい値の自動調整
+#define TH_RATIO 0.80f      // しきい値 = 地面 + (線 - 地面) * この値。下げるほど検出されやすい(元は最大輝度の 0.938 倍)
+#define TH_ALPHA 0.05f      // 線・地面の明るさの移動平均の係数(1 フレームごと。時定数 約 0.3s)
+#define TH_DARK_DROP 0.6f   // 最大輝度がこの倍率より急に下がったフレームは、平均を更新せず前の値を使う
+#define TH_HOLD_MAX 40      // 上の状態がこのフレーム数(約 0.7s)続いたら、本当に暗くなったとみて追従する
+#define TH_MIN_GAP 20       // しきい値は地面の明るさより最低でもこれだけ高くする
+
 // 坂の速度制御(通常トレース pattern 11)。詳しくは pattern 11 のコメント
 #define SPD_FAST_ALPHA 0.0025f  // 速い平均の係数(1ms ごと。時定数 約 400ms)
 #define SPD_REF_ALPHA 0.00025f  // 遅い平均の係数(時定数 約 4s)
@@ -223,6 +230,11 @@ volatile int msd_handle, msd_l, msd_r;
 volatile int motorSpeed;  // モーター出力指示の変数
 volatile float spdFast = SPD_REF_INIT, spdRef = SPD_REF_INIT;      // 坂の速度制御の移動平均(速い平均・遅い平均)
 volatile int logSpdAdj = 0, logSpdFast = 0, logSpdRef = 0; // ログ専用
+// 線の明るさのしきい値の自動調整(createLineFlag)。詳しくは createLineFlag のコメント
+volatile bool thInit = false, thHold = false;
+volatile float trackMax = 255, trackLo = 120;
+volatile int thHoldCnt = 0;
+volatile int logThreshold = 0;
 volatile int motorTarget; // エンコーダーのモーター目標速度
 volatile int motorAcsel;  // モーターのアクセルパワー
 volatile int motorBreake; // モーターのブレーキパワー
@@ -306,6 +318,10 @@ typedef struct
     signed int spdAdj;  // 坂の速度制御で足した出力(%。負は下り坂の減速)
     signed int spdFast; // 速い平均(10 倍)
     signed int spdRef;  // 遅い平均(10 倍)= 平地の速さの目安
+    signed int thr;     // 線の明るさのしきい値(実際に使った値)
+    signed int thMax;   // 線の明るさの移動平均
+    signed int thLo;    // 地面の明るさの移動平均
+    signed int thHoldF; // 急に暗くなったとして前の値を使ったフレームなら 1
     // signed int imageData1[160]; // 白線検出時に使用する生データ
 
     // signed int imageData2[160]; // 白線検出時に使用する生データ
@@ -603,7 +619,8 @@ int main(void)
                 {
                     fprintf(fp, "%d,", log_data[i].imageData0[t]);
                 }
-                fprintf(fp, "%d,%d,%d,", log_data[i].spdAdj, log_data[i].spdFast, log_data[i].spdRef);
+                fprintf(fp, "%d,%d,%d,%d,%d,%d,%d,", log_data[i].spdAdj, log_data[i].spdFast, log_data[i].spdRef,
+                        log_data[i].thr, log_data[i].thMax, log_data[i].thLo, log_data[i].thHoldF);
 
                 fprintf(fp, "\n");
 
@@ -995,6 +1012,10 @@ void intTimer(void)
             log_data[log_no].spdAdj = logSpdAdj;
             log_data[log_no].spdFast = logSpdFast;
             log_data[log_no].spdRef = logSpdRef;
+            log_data[log_no].thr = logThreshold;
+            log_data[log_no].thMax = (int)trackMax;
+            log_data[log_no].thLo = (int)trackLo;
+            log_data[log_no].thHoldF = thHold ? 1 : 0;
             for (int i = 0; i < 160; i++)
             {
                 log_data[log_no].imageData0[i] = getImage(i, 60);
@@ -1989,7 +2010,58 @@ void createLineFlag(int rowNum)
     }
    // brightnessThreshold = maxBrightness * 0.985;//1.0;//0.98;//84
    if(pattern<=4) brightnessThreshold = maxBrightness * 0.57;
-   else brightnessThreshold = maxBrightness * 0.938;
+   else
+   {
+       // その日その時の光に合わせて、線の明るさのしきい値を自動で決める。
+       //   trackMax … 線(白)の明るさの移動平均(各フレームの最大輝度を追いかける)
+       //   trackLo  … 地面(線ではない部分)の明るさの移動平均
+       //   しきい値 = trackLo + (trackMax - trackLo) * TH_RATIO
+       // 最大輝度が trackMax の TH_DARK_DROP 倍より急に下がったフレーム(影・線が見えない・白飛び)は、
+       // 平均を更新せず前の値でしきい値を決める。それが TH_HOLD_MAX フレーム続いたら、本当に暗くなったとみて追従する
+       float frameLo = trackLo;
+       {
+           float loSum = 0;
+           int loN = 0;
+           for (int x = IMAGE_CENTER - crosslineWidth / 2; x < IMAGE_CENTER + crosslineWidth / 2; x++)
+           {
+               int v = bigImageData[x][rowNum];
+               if (v < maxBrightness * 0.8f)
+               {
+                   loSum += v;
+                   loN++;
+               }
+           }
+           if (loN > 0)
+               frameLo = loSum / loN;
+       }
+       if (!thInit)
+       {
+           trackMax = maxBrightness;
+           trackLo = frameLo;
+           thInit = true;
+       }
+       thHold = (maxBrightness < trackMax * TH_DARK_DROP);
+       if (thHold)
+       {
+           thHoldCnt++;
+           if (thHoldCnt > TH_HOLD_MAX)
+           {
+               trackMax += (maxBrightness - trackMax) * TH_ALPHA;
+               trackLo += (frameLo - trackLo) * TH_ALPHA;
+           }
+       }
+       else
+       {
+           thHoldCnt = 0;
+           trackMax += (maxBrightness - trackMax) * TH_ALPHA;
+           trackLo += (frameLo - trackLo) * TH_ALPHA;
+       }
+       float thr = trackLo + (trackMax - trackLo) * TH_RATIO;
+       if (thr < trackLo + TH_MIN_GAP)
+           thr = trackLo + TH_MIN_GAP;
+       brightnessThreshold = (int)thr;
+   }
+   logThreshold = brightnessThreshold;
     for (int y = rowNum; y < rowNum + 4; y++)
     {
         for (int x = 0; x < IMAGE_WIDTH; x++)
