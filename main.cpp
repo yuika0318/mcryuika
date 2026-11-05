@@ -108,8 +108,10 @@
 #define SPD_REF_MIN_ENC 4       // 遅い平均は、停止中・極端に遅いとき(これ未満)は更新しない(停止が多い日に平地の目安が下がり続けないように)
 #define SPD_UP_GAIN 3.0f        // 上り坂: 遅れ 1 につき足す出力(%)
 #define SPD_UP_MAX 12           // 上り坂: 足す出力の上限(%)
-#define SPD_DOWN_RATIO 1.7f     // 平地の速さの何倍より速いと下り坂とみなすか
-#define SPD_DOWN_GAIN 6.0f      // 下り坂: 超過 1 につき下げる出力(%)。下げ幅が出力(82)を超えると逆転ブレーキになる
+#define SPD_DOWN_RATIO 1.4f     // 平地の速さの何倍より速いと下り坂とみなすか
+// 平地の速さの目安は、これ倍より速いサンプル(下り坂)ではほとんど更新しない(1/8 の速さ)。下り坂で目安が上がり、ブレーキが働かなくなっていた(data0084: 目安 9→15)
+#define SPD_REF_LEARN_MAX 1.3f
+#define SPD_DOWN_GAIN 8.0f      // 下り坂: 超過 1 につき下げる出力(%)。下げ幅が出力(82)を超えると逆転ブレーキになる
 #define SPD_DOWN_MAX 110        // 下り坂: 下げる出力の上限(%)。82 - 110 = -28 まで(逆転ブレーキ)
 #define SPD_DOWN_ALPHA 0.01f    // 下り坂の判定用の速い平均の係数(1ms ごと。時定数 約 100ms。坂を下って速くなるのに素早く反応させる)
 
@@ -1276,7 +1278,10 @@ void intTimer(void)
             spdDown += (encNow - spdDown) * SPD_DOWN_ALPHA;
             if (abs(msd_handle) <= SPD_REF_HANDLE_MAX && encNow >= SPD_REF_MIN_ENC)
             {
-                spdRef += (encNow - spdRef) * SPD_REF_ALPHA;
+                // 速いサンプル(下り坂)は 1/8 の速さでしか学習しない。電池が替わって平地の速さが本当に上がった日でも、
+                // 目安が低いまま固まらないようにするため、完全には止めない
+                float refAlpha = (encNow <= spdRef * SPD_REF_LEARN_MAX) ? SPD_REF_ALPHA : SPD_REF_ALPHA / 8.0f;
+                spdRef += (encNow - spdRef) * refAlpha;
             }
             float upTh = spdRef * SPD_UP_RATIO;
             float downTh = spdRef * SPD_DOWN_RATIO;
