@@ -86,7 +86,9 @@
 // レーンチェンジ(53〜55)で検出の行・中心線の行・偏差の行を手前に下げる行数
 #define LANE_ROW_DOWN 6 // 12 から減らして、少し遠く(30 行目付近)を見る
 // レーンチェンジの旋回(55)で、センターラインが見えても復帰してよくなる最短時間(ms)
-#define LANE_MIN_MS 70
+#define LANE_MIN_MS 180 // ハンドルのキープ時間。これだけ旋回してから、センターラインが見えたら復帰する
+// センターラインが見えなかったときの最長の旋回時間(ms)。キープ時間(180ms)より長くする必要がある
+#define LANE_MAX_MS 300
 // レーンチェンジ(52・53)の舵のゲイン。手前の行(近く)を見ているので、通常より下げる
 #define LANE_GAIN_52 0.25f
 #define LANE_GAIN_53 0.15f
@@ -1242,8 +1244,8 @@ void intTimer(void)
                 laneStraightMotorPower = 80;
                 laneDistance = 125;
 
-                laneHandleVal = -18;
-                laneMotorPowerLeft = 82;
+                laneHandleVal = -19;
+                laneMotorPowerLeft = 80;
                 laneMotorPowerRight = -10;
                 laneCounterMotorPowerRight = -10; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
             }
@@ -1508,7 +1510,7 @@ void intTimer(void)
         {
             laneLost = true;
         }
-        if (cnt1 > laneDistance || (laneLost && lineflag_center && cnt1 >= LANE_MIN_MS))
+        if (cnt1 > LANE_MAX_MS || (laneLost && lineflag_center && cnt1 >= LANE_MIN_MS))
         {
            // while(1) motor(0, 0);
             pattern = 11;
