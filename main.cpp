@@ -83,6 +83,10 @@
 #define LINE_DETECT_WAIT_MS 350
 // 片側だけ映った線の「行全体の明るい画素数」がこれ未満なら、ハーフラインではなくクロスの一部とみなす
 #define HALF_N_MIN 85
+// 右だけ映ったとき、行全体の明るい画素数がこれ未満ならノイズとして無視する
+#define HALF_N_NOISE 55
+// 線の明るさの平均の下限(これ以下には下げない)
+#define TH_MAX_MIN 215
 #define TH_RATIO 0.80f      // しきい値 = 地面 + (線 - 地面) * この値。下げるほど検出されやすい(元は最大輝度の 0.938 倍)
 #define TH_ALPHA 0.05f      // 線・地面の明るさの移動平均の係数(1 フレームごと。時定数 約 0.3s)
 #define TH_DARK_DROP 0.6f   // 最大輝度がこの倍率より急に下がったフレームは、平均を更新せず前の値を使う
@@ -1188,6 +1192,11 @@ void intTimer(void)
             // data0066: 右 29・左 2・行全体 65)。本物のハーフラインは行全体が 100〜121、クロスは 130〜154 なので、
             // 右だけの場合に限り、行全体が HALF_N_MIN 未満なら「クロスの一部」としてクロス扱いにする。左だけは対象外
             // (左レーンチェンジの線は行全体が 41〜48 と少ないため、対象にすると左レーンチェンジがクロスに化けた: data0067)
+            // 行全体が HALF_N_NOISE 未満の右だけの反応は、線ではなくノイズ(data0071 の下り坂: 右 29・行全体 35)なので無視する
+            if (!lineflag_cross && lineflag_right && !lineflag_left && logBrightTotal < HALF_N_NOISE)
+            {
+                lineflag_right = false;
+            }
             if (!lineflag_cross && lineflag_right && !lineflag_left && logBrightTotal < HALF_N_MIN)
             {
                 lineflag_cross = true;
@@ -2076,6 +2085,10 @@ void createLineFlag(int rowNum)
            trackMax += (maxBrightness - trackMax) * TH_ALPHA;
            trackLo += (frameLo - trackLo) * TH_ALPHA;
        }
+       // 線の明るさの平均が下がりすぎると、地面との差がなくなって、ノイズが線に見える(実車 data0071: 二周目の
+       // 下り坂で平均が 211→161 まで下がり、しきい値 155〜190 で右 29 画素の偽の検出)。下限を設ける
+       if (trackMax < TH_MAX_MIN)
+           trackMax = TH_MAX_MIN;
        float thr = trackLo + (trackMax - trackLo) * TH_RATIO;
        if (thr < trackLo + TH_MIN_GAP)
            thr = trackLo + TH_MIN_GAP;
