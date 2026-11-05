@@ -84,7 +84,7 @@
 // 片側だけ映った線の「行全体の明るい画素数」がこれ未満なら、ハーフラインではなくクロスの一部とみなす
 #define HALF_N_MIN 85
 // レーンチェンジ(53〜55)で検出の行・中心線の行・偏差の行を手前に下げる行数
-#define LANE_ROW_DOWN 12
+#define LANE_ROW_DOWN 6 // 12 から減らして、少し遠く(30 行目付近)を見る
 // レーンチェンジの旋回(55)で、センターラインが見えても復帰してよくなる最短時間(ms)
 #define LANE_MIN_MS 70
 // レーンチェンジ(52・53)の舵のゲイン。手前の行(近く)を見ているので、通常より下げる
@@ -1243,9 +1243,9 @@ void intTimer(void)
                 laneDistance = 125;
 
                 laneHandleVal = -18;
-                laneMotorPowerLeft = 80;
-                laneMotorPowerRight = -5;
-                laneCounterMotorPowerRight = -5; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
+                laneMotorPowerLeft = 82;
+                laneMotorPowerRight = -10;
+                laneCounterMotorPowerRight = -10; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
             }
             else if (lineflag_left)
             {
@@ -1254,7 +1254,7 @@ void intTimer(void)
                 laneStraightMotorPower = 80;
                 laneDistance = 140;
 
-                laneHandleVal = 18;
+                laneHandleVal = 20;
                 laneMotorPowerLeft = -23;
                 laneMotorPowerRight = 85;
                 laneCounterMotorPowerRight = 0; // 左レーンは従来どおり(右モータ 0)。以前から実際は 0 で動いていた
