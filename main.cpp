@@ -83,6 +83,12 @@
 #define LINE_DETECT_WAIT_MS 350
 // 片側だけ映った線の「行全体の明るい画素数」がこれ未満なら、ハーフラインではなくクロスの一部とみなす
 #define HALF_N_MIN 85
+// レーンチェンジ(53〜55)で検出の行・中心線の行・偏差の行を手前に下げる行数
+#define LANE_ROW_DOWN 12
+// レーンチェンジの旋回(55)で、センターラインが見えても復帰してよくなる最短時間(ms)
+#define LANE_MIN_MS 50
+// 左クランクの時間(ms)
+#define CRANK_LEFT_MS 460
 // 右だけ映ったとき、行全体の明るい画素数がこれ未満ならノイズとして無視する
 #define HALF_N_NOISE 55
 // 線の明るさの平均の下限(これ以下には下げない)
@@ -245,6 +251,7 @@ volatile float trackMax = 255, trackLo = 120;
 volatile int thHoldCnt = 0;
 volatile int logThreshold = 0;
 volatile int logLeftCount = 0, logRightCount = 0, logBrightTotal = 0; // ログ専用(検出に使った左右の明るい画素数、行全体の明るい画素数)
+volatile int logLeftCount2 = 0, logRightCount2 = 0; // ログ専用: 10 行手前の行の左右の明るい画素数(縦の帯か横の線かの見分け用)
 volatile int motorTarget; // エンコーダーのモーター目標速度
 volatile int motorAcsel;  // モーターのアクセルパワー
 volatile int motorBreake; // モーターのブレーキパワー
@@ -291,6 +298,7 @@ volatile int laneHandleVal;
 
 volatile int laneCounterMotorPowerLeft;
 volatile int laneCounterMotorPowerRight;
+volatile bool laneLost = false; // レーンチェンジ中、手前の行のセンターラインがいったん切れたか
 volatile int laneCounterHandleVal;
 
 volatile int laneStraightMotorPower;
@@ -335,6 +343,8 @@ typedef struct
     signed int cntL;    // 検出に使った左側の明るい画素数
     signed int cntR;    // 検出に使った右側の明るい画素数
     signed int brightN; // 行全体で明るい画素数
+    signed int cntL2;   // 10 行手前の行で、左側の明るい画素数
+    signed int cntR2;   // 10 行手前の行で、右側の明るい画素数
     // signed int imageData1[160]; // 白線検出時に使用する生データ
 
     // signed int imageData2[160]; // 白線検出時に使用する生データ
@@ -632,9 +642,9 @@ int main(void)
                 {
                     fprintf(fp, "%d,", log_data[i].imageData0[t]);
                 }
-                fprintf(fp, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,", log_data[i].spdAdj, log_data[i].spdFast, log_data[i].spdRef,
+                fprintf(fp, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,", log_data[i].spdAdj, log_data[i].spdFast, log_data[i].spdRef,
                         log_data[i].thr, log_data[i].thMax, log_data[i].thLo, log_data[i].thHoldF,
-                        log_data[i].cntL, log_data[i].cntR, log_data[i].brightN);
+                        log_data[i].cntL, log_data[i].cntR, log_data[i].brightN, log_data[i].cntL2, log_data[i].cntR2);
 
                 fprintf(fp, "\n");
 
@@ -992,6 +1002,8 @@ void intTimer(void)
         // else
         // {
         if(pattern<=4)createLineFlag(18);
+        // レーンチェンジ(53〜55)は、検出の行・中心線の行を手前(近く)にする。奥のセンターラインに吸われない
+        else if(pattern == 53 || pattern == 54 || pattern == 55)createLineFlag(24 + LANE_ROW_DOWN);
         else createLineFlag(24); // ラインを検出する行数)
                             // }
         createHandleVal();
@@ -1033,6 +1045,8 @@ void intTimer(void)
             log_data[log_no].cntL = logLeftCount;
             log_data[log_no].cntR = logRightCount;
             log_data[log_no].brightN = logBrightTotal;
+            log_data[log_no].cntL2 = logLeftCount2;
+            log_data[log_no].cntR2 = logRightCount2;
             for (int i = 0; i < 160; i++)
             {
                 log_data[log_no].imageData0[i] = getImage(i, 60);
@@ -1366,7 +1380,8 @@ void intTimer(void)
         // 左クランククリア処理　安定するまで少し待つ
 
         led_m(100, 1, 0, 1);
-        if (cnt1>= 410)
+        // 左クランクは出口の偏差が +36〜+64 と曲がり不足が続いたため(data0049, 0059, 0062, 0073)、410ms から 460ms に延ばした
+        if (cnt1>= CRANK_LEFT_MS)
         {
             //while(1) motor(0, 0);
             encoder.clear();
@@ -1400,7 +1415,7 @@ void intTimer(void)
         // ハーフラインを読み飛ばす
 
         motor(40, 40);
-        myHandleVal = allDeviation[28] * 0.32;
+        myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * 0.32; // 偏差の行も近くにする
         handle(myHandleVal);
         if (cnt1 >= lineSkipDistance && !lineflag_left && !lineflag_right)
         {
@@ -1443,7 +1458,7 @@ void intTimer(void)
             break;
         }
         motor(60, 60);
-        myHandleVal = allDeviation[28] * 0.2;
+        myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * 0.2; // 偏差の行も近くにする
         handle(myHandleVal);
         
         break;
@@ -1461,6 +1476,7 @@ void intTimer(void)
             pattern = 55;
             led_m(100, 1, 0, 0);
             cnt1 = 0;
+            laneLost = false;
         }
         break;
 
@@ -1468,7 +1484,14 @@ void intTimer(void)
 
         handle(laneHandleVal);
         motor(laneMotorPowerLeft, laneCounterMotorPowerRight);
-        if (cnt1 > laneDistance)
+        // 曲げて進むと、切れていた(手前の行の)センターラインが、新しい位置で見えてくる。
+        // いったん切れたあとにセンターラインが見えたら、通常トレースへ復帰する(最短 LANE_MIN_MS)。
+        // 見えなかったときのために、従来の laneDistance(ms)を最長とする
+        if (!lineflag_center)
+        {
+            laneLost = true;
+        }
+        if (cnt1 > laneDistance || (laneLost && lineflag_center && cnt1 >= LANE_MIN_MS))
         {
            // while(1) motor(0, 0);
             pattern = 11;
@@ -2001,6 +2024,7 @@ void createLineFlag(int rowNum)
     volatile int centerWidth = 48;    // 中心線があるかの検出に中心から何列のデータを使うか指定(中心線の幅数)
 
     if(pattern<=4)centerRowNum = 18;
+    else if(pattern == 53 || pattern == 54 || pattern == 55)centerRowNum = 25 + LANE_ROW_DOWN; // 中心線の行も近くにする
     else centerRowNum = 25; // ラインを検出する行数
 
     volatile int brightnessThreshold = 0; // 明るさの閾値明るさは255段階になっていて閾値より下の値が来ていた場合は切り捨てる
@@ -2152,6 +2176,23 @@ void createLineFlag(int rowNum)
     // lineflag_right = rightCount > crossCountThreshold / 2;
     logLeftCount = leftCount; // ログ用
     logRightCount = rightCount;
+    {
+        // 10 行手前の行も数えてログに出す。中心線の帯の寄り(縦に長い)は手前の行にも出るが、
+        // ハーフライン(横線)は一瞬しか出ないはずなので、次のログで見分けられるか確かめる
+        int l2 = 0, r2 = 0;
+        for (int x = IMAGE_CENTER - crosslineWidth / 2; x < IMAGE_CENTER; x++)
+        {
+            if (getImage(x, rowNum + 10) > brightnessThreshold)
+                l2++;
+        }
+        for (int x = IMAGE_CENTER; x < IMAGE_CENTER + crosslineWidth / 2; x++)
+        {
+            if (getImage(x, rowNum + 10) > brightnessThreshold)
+                r2++;
+        }
+        logLeftCount2 = l2;
+        logRightCount2 = r2;
+    }
     {
         int brightTotal = 0;
         for (int x = 0; x < IMAGE_WIDTH; x++)
