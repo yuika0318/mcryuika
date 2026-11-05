@@ -79,6 +79,10 @@
 #define MAX_MOTOR_POWER 100
 
 // 線の明るさのしきい値の自動調整
+// 通常トレースで線の検出を始めるまでの待ち時間(ms)。クランク・レーンチェンジ直後の偽の線を避ける
+#define LINE_DETECT_WAIT_MS 350
+// 片側だけ映った線の「行全体の明るい画素数」がこれ未満なら、ハーフラインではなくクロスの一部とみなす
+#define HALF_N_MIN 85
 #define TH_RATIO 0.80f      // しきい値 = 地面 + (線 - 地面) * この値。下げるほど検出されやすい(元は最大輝度の 0.938 倍)
 #define TH_ALPHA 0.05f      // 線・地面の明るさの移動平均の係数(1 フレームごと。時定数 約 0.3s)
 #define TH_DARK_DROP 0.6f   // 最大輝度がこの倍率より急に下がったフレームは、平均を更新せず前の値を使う
@@ -1175,15 +1179,26 @@ void intTimer(void)
 
         crankMotorPowerOUT = 60;
         crankMotorPowerIN = 40;
-        if(cnt1>900)//if(abs(allDeviation[18])<15&&cnt1>2000)//&&encoder.getTotalCount()>400)
+        // 検出を始めるまでの待ち時間。900ms だと、レーンチェンジの 450ms 後に来た右クランクのクロスを見逃した
+        // (実車 data0066)。待ち時間の直後 300〜900ms に偽の線は出ていなかったので、LINE_DETECT_WAIT_MS に短くした
+        if(cnt1>LINE_DETECT_WAIT_MS)
         {
+            // クロスの片側だけが映ることがある(車が線から外れているとき。data0065: 右 29・左 0・行全体 61、
+            // data0066: 右 29・左 2・行全体 65)。本物のハーフラインは行全体が 100〜121、クロスは 130〜154 なので、
+            // 片側だけでも行全体が HALF_N_MIN 未満なら、ハーフラインではなく「クロスの一部」としてクロス扱いにする
+            if (!lineflag_cross && (lineflag_left || lineflag_right) && logBrightTotal < HALF_N_MIN)
+            {
+                lineflag_cross = true;
+                lineflag_left = false;
+                lineflag_right = false;
+            }
             if (lineflag_cross)
             {
                 encoder.clear();
                 pattern = 21;
             }
-        
-            if (lineflag_right)
+
+            else if (lineflag_right)
             {
                 encoder.clear();
                 pattern = 51;
@@ -1194,7 +1209,7 @@ void intTimer(void)
                 laneMotorPowerLeft = 85;
                 laneMotorPowerRight = -20;
             }
-            if (lineflag_left)
+            else if (lineflag_left)
             {
                 encoder.clear();
                 pattern = 51;
@@ -1971,7 +1986,7 @@ void createLineFlag(int rowNum)
 {
     static int crossDetectCount=0;
     volatile int crosslineWidth = 58; //48 クロスラインの検出に中心から何列のデータを使うか指定(コースの幅より外側のデータを使わないため)
-    volatile int centerWidth = 40;    // 中心線があるかの検出に中心から何列のデータを使うか指定(中心線の幅数)
+    volatile int centerWidth = 48;    // 中心線があるかの検出に中心から何列のデータを使うか指定(中心線の幅数)
 
     if(pattern<=4)centerRowNum = 18;
     else centerRowNum = 25; // ラインを検出する行数
