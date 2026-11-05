@@ -93,6 +93,10 @@
 #define LINE_BRIGHT_RATIO 0.90f
 // 通常トレースの舵のゲイン
 #define TRACE_GAIN 0.26f
+// きついカーブの追加ゲイン。偏差が TRACE_BIG_DEV を超えた分に TRACE_BIG_GAIN をかけて足す
+#define TRACE_BIG_DEV 30
+#define TRACE_BIG_GAIN 0.25f
+#define TRACE_HANDLE_MAX 27
 
 #define UPHILL_ENC_TH 18
 #define UPHILL_STALL_ENC 3
@@ -1203,7 +1207,9 @@ void intTimer(void)
                 pattern = 21;
             }
         
-            if (lineflag_right)
+            // クロスのときは右・左のハーフライン処理に進まない(以前は続けて if だったため、クロスが 1 フレームしか
+            // 映らないと左ハーフラインとして 51 に上書きされ、左クランクを誤認した: 実車 data0045)
+            else if (lineflag_right)
             {
                 encoder.clear();
                 pattern = 51;
@@ -1214,7 +1220,7 @@ void intTimer(void)
                 laneMotorPowerLeft = 75;
                 laneMotorPowerRight = -15;
             }
-            if (lineflag_left)
+            else if (lineflag_left)
             {
                 encoder.clear();
                 pattern = 51;
@@ -1261,6 +1267,19 @@ void intTimer(void)
         logUphillBoost = motorSpeed - motorAcsel;
         motor(motorSpeed, motorSpeed);
         myHandleVal = allDeviation[23] * TRACE_GAIN; // 0.288 から下げた(ふらつき: 実車 data0041, 0042)
+        // きついカーブ(偏差が大きい)では、ゲインを下げたぶん舵が足りず曲がれなかった(実車 data0044: 偏差 50〜67 で舵 17)。
+        // 偏差が TRACE_BIG_DEV を超えた分だけ、追加のゲインをかける(舵の上限は TRACE_HANDLE_MAX)
+        {
+            int bigDev = allDeviation[23];
+            if (bigDev > TRACE_BIG_DEV)
+                myHandleVal += (bigDev - TRACE_BIG_DEV) * TRACE_BIG_GAIN;
+            else if (bigDev < -TRACE_BIG_DEV)
+                myHandleVal += (bigDev + TRACE_BIG_DEV) * TRACE_BIG_GAIN;
+            if (myHandleVal > TRACE_HANDLE_MAX)
+                myHandleVal = TRACE_HANDLE_MAX;
+            if (myHandleVal < -TRACE_HANDLE_MAX)
+                myHandleVal = -TRACE_HANDLE_MAX;
+        }
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= 1120 * 200)
