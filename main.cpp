@@ -79,13 +79,7 @@
 #define MAX_MOTOR_POWER 100
 
 // 線の明るさのしきい値の自動調整
-// ハーフライン: 左右の画素数 HALF_COUNT_MIN 以上 かつ 行全体の明るい画素 HALF_N_MIN 以上でも検出(通常トレース)
-#define HALF_COUNT_MIN 25
-#define HALF_N_MIN 50
-// クランク前(pattern 23)の減速: エンコーダがこれを超えていたら、この出力で逆転ブレーキ
-#define CRANK_ENTRY_ENC 8
-#define CRANK_BRAKE_POWER 35
-#define TH_RATIO 0.72f      // しきい値 = 地面 + (線 - 地面) * この値。下げるほど検出されやすい(元は最大輝度の 0.938 倍)
+#define TH_RATIO 0.80f      // しきい値 = 地面 + (線 - 地面) * この値。下げるほど検出されやすい(元は最大輝度の 0.938 倍)
 #define TH_ALPHA 0.05f      // 線・地面の明るさの移動平均の係数(1 フレームごと。時定数 約 0.3s)
 #define TH_DARK_DROP 0.6f   // 最大輝度がこの倍率より急に下がったフレームは、平均を更新せず前の値を使う
 #define TH_HOLD_MAX 40      // 上の状態がこのフレーム数(約 0.7s)続いたら、本当に暗くなったとみて追従する
@@ -96,13 +90,13 @@
 #define SPD_REF_ALPHA 0.00025f  // 遅い平均の係数(時定数 約 4s)
 #define SPD_REF_INIT 8.0f       // 遅い平均の初期値(走り出しの目安)
 #define SPD_REF_HANDLE_MAX 8    // 遅い平均を更新する・上り坂の加速をするのは、舵がこれ以下(ほぼ直線)のときだけ
-#define SPD_UP_RATIO 0.45f      // 平地の速さの何倍より遅いと上り坂とみなすか
+#define SPD_UP_RATIO 0.3f       // 平地の速さの何倍より遅いと上り坂とみなすか
 #define SPD_REF_MIN_ENC 4       // 遅い平均は、停止中・極端に遅いとき(これ未満)は更新しない(停止が多い日に平地の目安が下がり続けないように)
-#define SPD_UP_GAIN 4.0f        // 上り坂: 遅れ 1 につき足す出力(%)
-#define SPD_UP_MAX 20           // 上り坂: 足す出力の上限(%)
-#define SPD_DOWN_RATIO 1.3f     // 平地の速さの何倍より速いと下り坂とみなすか
-#define SPD_DOWN_GAIN 4.0f      // 下り坂: 超過 1 につき下げる出力(%)
-#define SPD_DOWN_MAX 40         // 下り坂: 下げる出力の上限(%)
+#define SPD_UP_GAIN 3.0f        // 上り坂: 遅れ 1 につき足す出力(%)
+#define SPD_UP_MAX 12           // 上り坂: 足す出力の上限(%)
+#define SPD_DOWN_RATIO 1.5f     // 平地の速さの何倍より速いと下り坂とみなすか
+#define SPD_DOWN_GAIN 3.0f      // 下り坂: 超過 1 につき下げる出力(%)
+#define SPD_DOWN_MAX 30         // 下り坂: 下げる出力の上限(%)
 
 //------------------------------------------------------------------//
 // Constructor
@@ -1336,17 +1330,7 @@ void intTimer(void)
         {
             pattern = 11;
         }
-        // クランク前の減速: 速いまま左クランクに入ると、慣性で外へ膨らんで曲がり切れない
-        // (実車 data0062: 入口のエンコーダ 13〜18 で、出口の偏差 +64。止まって入った data0049 は曲がれた)。
-        // エンコーダが CRANK_ENTRY_ENC を超えているあいだは逆転ブレーキで速度を落とす
-        if (encoder.getCnt() > CRANK_ENTRY_ENC)
-        {
-            motor(-CRANK_BRAKE_POWER, -CRANK_BRAKE_POWER);
-        }
-        else
-        {
-            motor(45, 45);
-        }
+        motor(45, 45);
         myHandleVal = allDeviation[20] * 0.2;
         handle(myHandleVal);
         break;
@@ -2104,19 +2088,8 @@ void createLineFlag(int rowNum)
         }
     }
 
-    // 行全体で明るい画素の数。本物のハーフラインは中心線の帯に線が足されて約 50 以上になるが、帯が窓に寄っただけの
-    // ときは 30〜47 止まり(実車 data0059〜0062)。ハーフラインの左右が 27 画素止まりで見逃されたため、
-    // 通常トレースでは「画素数 HALF_COUNT_MIN 以上 かつ 行全体 HALF_N_MIN 以上」でも検出とする
-    int halfN = 0;
-    for (int x = 0; x < IMAGE_WIDTH; x++)
-    {
-        if (imageData[x] > brightnessThreshold)
-            halfN++;
-    }
-    bool halfOk = (pattern == 11) && (halfN >= HALF_N_MIN);
-
     // leftCountがcrossCountThresholdの半分(レフトラインの判定基準)より多く判定されたらフラグtrue
-    if (leftCount > crossCountThreshold / 2 || (halfOk && leftCount >= HALF_COUNT_MIN))
+    if (leftCount > crossCountThreshold / 2)
     {
         lineflag_left = true;
     }
@@ -2136,7 +2109,7 @@ void createLineFlag(int rowNum)
         }
     }
 
-    if (rightCount > crossCountThreshold / 2 || (halfOk && rightCount >= HALF_COUNT_MIN))
+    if (rightCount > crossCountThreshold / 2)
     {
         lineflag_right = true;
     }
