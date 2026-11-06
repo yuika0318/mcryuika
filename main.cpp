@@ -102,9 +102,15 @@
 // 片側だけの判定でも、行全体の明るい画素数がこれ以上ならクロスとして扱う。本物のハーフラインは 121 以下、クロスはほとんど 127 以上
 // (実車 data0091: 左クランクのクロスが 左 21・右 29・行全体 138 で、右レーンチェンジに化けた)
 #define CROSS_N_MIN 125
-// 10 行手前の行の左右がどちらもこれ以上なら、クロスとして扱う。本物のレーンチェンジは小さいほうが最大 20
+// 通常トレース(11)で、10 行手前の行の左右がどちらもこれ以上なら、クロスとして扱う。p52 では使わない
+// (実車 data0104: 本物の左ハーフの次のフレームで手前の行が左右 29・28 になり、クロスに化けて左レーンが読めなかった)
 // (実車 data0092: 右クランクのクロスが 左 29・右 17 に欠けて左レーンチェンジに化けたが、手前の行は左右とも 29 だった)
 #define CROSS_NEAR_MIN 26
+// クロスのあと(23)のクランクの線は、片側の画素数がこれ以上あれば検出する。普通の判定は 28 以上で、1 画素足りないと見逃す
+// (実車 data0107: 左クランクの線が 27 で見逃され、83ms 遅れて曲がり始めてコースの奥へ入った)
+#define CRANK_LINE_MIN 26
+// 23 でクランクの線が見つからないときに通常トレースへ戻す時間(ms)。本物は最長 384ms。エンコーダは当てにしない
+#define CRANK_SEARCH_MAX_MS 800
 // 線の明るさの平均の下限(これ以下には下げない)
 #define TH_MAX_MIN 215
 #define TH_RATIO 0.80f      // しきい値 = 地面 + (線 - 地面) * この値。下げるほど検出されやすい(元は最大輝度の 0.938 倍)
@@ -122,12 +128,12 @@
 #define SPD_REF_MIN_ENC 4       // 遅い平均は、停止中・極端に遅いとき(これ未満)は更新しない(停止が多い日に平地の目安が下がり続けないように)
 #define SPD_UP_GAIN 3.0f        // 上り坂: 遅れ 1 につき足す出力(%)
 #define SPD_UP_MAX 12           // 上り坂: 足す出力の上限(%)
-#define SPD_DOWN_RATIO 1.7f     // 平地の速さの何倍より速いと下り坂とみなすか
+#define SPD_TARGET_ENC 22.0f    // 下り坂: この速さ(エンコーダの実値)に近づける。ブレーキなしの巡航は上位 10% で 17〜22(data0100〜0107)
 // 平地の速さの目安は、これ倍より速いサンプル(下り坂)ではほとんど更新しない(1/8 の速さ)。下り坂で目安が上がり、ブレーキが働かなくなっていた(data0084: 目安 9→15)
 #define SPD_REF_LEARN_MAX 1.3f
-#define SPD_DOWN_GAIN 6.0f      // 下り坂: 超過 1 につき下げる出力(%)。下げ幅が出力(82)を超えると逆転ブレーキになる
-#define SPD_DOWN_MAX 30         // 下り坂: 下げる出力の上限(%)。82 - 30 = 52 まで。110 だと 82→10 まで落ちて加減速を繰り返した
-#define SPD_DOWN_ALPHA 0.01f    // 下り坂の判定用の速い平均の係数(1ms ごと。時定数 約 100ms。坂を下って速くなるのに素早く反応させる)
+#define SPD_DOWN_GAIN 5.0f      // 下り坂: 目標を超えた 1 につき下げる出力(%)
+#define SPD_DOWN_MAX 60         // 下り坂: 下げる出力の上限(%)。82 - 60 = 22 まで
+#define SPD_DOWN_ALPHA 0.05f    // 下り坂の判定用の平均の係数(1ms ごと。時定数 約 20ms)。遅いと切れるのも遅れて、加減速を繰り返す
 
 //------------------------------------------------------------------//
 // Constructor
@@ -1299,7 +1305,7 @@ void intTimer(void)
         //   遅い平均 spdRef (時定数 約 4s)    … その日・その電池の「平地の速さ」の目安(直線のときだけ更新)
         // 電池や路面で平地の速さは大きく変わるので、固定のしきい値ではなく spdRef との比で判断する。
         //   spdFast が spdRef の SPD_UP_RATIO 倍より遅い → 上り坂: 遅れた分だけ出力を足す(上限 +SPD_UP_MAX)
-        //   spdFast が spdRef の SPD_DOWN_RATIO 倍より速い → 下り坂: 超えた分だけ出力を下げる(下限 -SPD_DOWN_MAX)
+        //   spdDown(エンコーダの実値の短い平均)が SPD_TARGET_ENC より速い → 下り坂: 超えた分だけ出力を下げる(下限 -SPD_DOWN_MAX)
         {
             float encNow = (float)encoder.getCnt();
             spdFast += (encNow - spdFast) * SPD_FAST_ALPHA;
@@ -1312,7 +1318,6 @@ void intTimer(void)
                 spdRef += (encNow - spdRef) * refAlpha;
             }
             float upTh = spdRef * SPD_UP_RATIO;
-            float downTh = spdRef * SPD_DOWN_RATIO;
             int adj = 0;
             if (spdFast < upTh && abs(msd_handle) <= SPD_REF_HANDLE_MAX)
             {
@@ -1320,9 +1325,9 @@ void intTimer(void)
                 if (adj > SPD_UP_MAX)
                     adj = SPD_UP_MAX;
             }
-            else if (spdDown > downTh)
+            else if (spdDown > SPD_TARGET_ENC)
             {
-                adj = -(int)((spdDown - downTh) * SPD_DOWN_GAIN);
+                adj = -(int)((spdDown - SPD_TARGET_ENC) * SPD_DOWN_GAIN);
                 if (adj < -SPD_DOWN_MAX)
                     adj = -SPD_DOWN_MAX;
             }
@@ -1373,7 +1378,7 @@ void intTimer(void)
     case 23:
         // クロスライン後のトレース、クランク検出
 
-        if (lineflag_left)//&&!lineflag_right)
+        if (lineflag_left || (logLeftCount >= CRANK_LINE_MIN && !lineflag_right))
         {
             // while (1) {
             //     motor(0, 0);
@@ -1388,7 +1393,7 @@ void intTimer(void)
             encoder.clear();
             break;
         }
-        if (lineflag_right)//&&!lineflag_left)
+        if (lineflag_right || (logRightCount >= CRANK_LINE_MIN && !lineflag_left))
         {
 
             // 右クランクと判断
@@ -1400,7 +1405,7 @@ void intTimer(void)
             encoder.clear();
             break;
         }
-        else if (encoder.getTotalCount() >= 700)
+        else if (encoder.getTotalCount() >= 700 || cnt1 >= CRANK_SEARCH_MAX_MS)
         {
             pattern = 11;
         }
@@ -1458,8 +1463,8 @@ void intTimer(void)
         // 反対側だけが 1 フレーム映ったときにクロスとみなして 22 へ行くのは、やめた。
         // 中心線の帯が窓に寄ってきて片側だけ満たすことがあり、左レーンチェンジが「クロス→クランク」に化けた
         // (実車 data0051: 左を検出した直後に右だけ映った / data0056: 右の誤検出の直後に左が映った)。
-        // クロスは左右が同じフレームで両方映ったとき(lineflag_cross)か、10 行手前の行の左右が両方映ったときだけにする
-        if (lineflag_cross == 1 || (logLeftCount2 >= CROSS_NEAR_MIN && logRightCount2 >= CROSS_NEAR_MIN))
+        // クロスは左右が同じフレームで両方映ったとき(lineflag_cross)だけにする
+        if (lineflag_cross == 1)
         {
             pattern = 22;
             break;
