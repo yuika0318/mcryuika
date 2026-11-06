@@ -99,6 +99,12 @@
 #define CRANK_LEFT_MS 460
 // 右だけ映ったとき、行全体の明るい画素数がこれ未満ならノイズとして無視する
 #define HALF_N_NOISE 55
+// 片側だけの判定でも、行全体の明るい画素数がこれ以上ならクロスとして扱う。本物のハーフラインは 121 以下、クロスはほとんど 127 以上
+// (実車 data0091: 左クランクのクロスが 左 21・右 29・行全体 138 で、右レーンチェンジに化けた)
+#define CROSS_N_MIN 125
+// 10 行手前の行の左右がどちらもこれ以上なら、クロスとして扱う。本物のレーンチェンジは小さいほうが最大 20
+// (実車 data0092: 右クランクのクロスが 左 29・右 17 に欠けて左レーンチェンジに化けたが、手前の行は左右とも 29 だった)
+#define CROSS_NEAR_MIN 26
 // 線の明るさの平均の下限(これ以下には下げない)
 #define TH_MAX_MIN 215
 #define TH_RATIO 0.80f      // しきい値 = 地面 + (線 - 地面) * この値。下げるほど検出されやすい(元は最大輝度の 0.938 倍)
@@ -1212,6 +1218,13 @@ void intTimer(void)
         // (実車 data0066)。待ち時間の直後 300〜900ms に偽の線は出ていなかったので、LINE_DETECT_WAIT_MS に短くした
         if(cnt1>LINE_DETECT_WAIT_MS)
         {
+            if (!lineflag_cross && (((lineflag_left || lineflag_right) && logBrightTotal >= CROSS_N_MIN) ||
+                                    (logLeftCount2 >= CROSS_NEAR_MIN && logRightCount2 >= CROSS_NEAR_MIN)))
+            {
+                lineflag_cross = true;
+                lineflag_left = false;
+                lineflag_right = false;
+            }
             // クロスの片側だけが映ることがある(車が線から外れているとき。data0065: 右 29・左 0・行全体 61、
             // data0066: 右 29・左 2・行全体 65)。本物のハーフラインは行全体が 100〜121、クロスは 130〜154 なので、
             // 右だけの場合に限り、行全体が HALF_N_MIN 未満なら「クロスの一部」としてクロス扱いにする。左だけは対象外
@@ -1444,8 +1457,8 @@ void intTimer(void)
         // 反対側だけが 1 フレーム映ったときにクロスとみなして 22 へ行くのは、やめた。
         // 中心線の帯が窓に寄ってきて片側だけ満たすことがあり、左レーンチェンジが「クロス→クランク」に化けた
         // (実車 data0051: 左を検出した直後に右だけ映った / data0056: 右の誤検出の直後に左が映った)。
-        // クロスは左右が同じフレームで両方映ったとき(lineflag_cross)だけにする
-        if (lineflag_cross == 1)
+        // クロスは左右が同じフレームで両方映ったとき(lineflag_cross)か、10 行手前の行の左右が両方映ったときだけにする
+        if (lineflag_cross == 1 || (logLeftCount2 >= CROSS_NEAR_MIN && logRightCount2 >= CROSS_NEAR_MIN))
         {
             pattern = 22;
             break;
