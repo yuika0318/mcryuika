@@ -105,7 +105,11 @@
 // 通常トレース(11)で、10 行手前の行の左右がどちらもこれ以上なら、クロスとして扱う。p52 では使わない
 // (実車 data0104: 本物の左ハーフの次のフレームで手前の行が左右 29・28 になり、クロスに化けて左レーンが読めなかった)
 // (実車 data0092: 右クランクのクロスが 左 29・右 17 に欠けて左レーンチェンジに化けたが、手前の行は左右とも 29 だった)
-#define CROSS_NEAR_MIN 26
+// クロスのフレームが画素数 0 に欠けることがある(実車 data0108: 次のフレームの手前の行が 左 29・右 23)。26 では拾えなかったので 22 にした
+#define CROSS_NEAR_MIN 22
+// 通常トレースの舵の微分のゲインと上限。P だけだと 1 秒に 2〜3 回の揺れが続く(実車 data0108)ので、偏差の変化で先に戻す
+#define TRACE_D_GAIN 0.5f
+#define TRACE_D_MAX 6
 // クロスのあと(23)のクランクの線は、片側の画素数がこれ以上あれば検出する。普通の判定は 28 以上で、1 画素足りないと見逃す
 // (実車 data0107: 左クランクの線が 27 で見逃され、83ms 遅れて曲がり始めてコースの奥へ入った)
 #define CRANK_LINE_MIN 26
@@ -128,12 +132,12 @@
 #define SPD_REF_MIN_ENC 4       // 遅い平均は、停止中・極端に遅いとき(これ未満)は更新しない(停止が多い日に平地の目安が下がり続けないように)
 #define SPD_UP_GAIN 3.0f        // 上り坂: 遅れ 1 につき足す出力(%)
 #define SPD_UP_MAX 12           // 上り坂: 足す出力の上限(%)
-#define SPD_TARGET_ENC 22.0f    // 下り坂: この速さ(エンコーダの実値)に近づける。ブレーキなしの巡航は上位 10% で 17〜22(data0100〜0107)
+#define SPD_TARGET_ENC 20.0f    // 下り坂: この速さ(エンコーダの実値)に近づける。ブレーキなしの巡航は上位 10% で 17〜22(data0100〜0107)
 // 平地の速さの目安は、これ倍より速いサンプル(下り坂)ではほとんど更新しない(1/8 の速さ)。下り坂で目安が上がり、ブレーキが働かなくなっていた(data0084: 目安 9→15)
 #define SPD_REF_LEARN_MAX 1.3f
 #define SPD_DOWN_GAIN 5.0f      // 下り坂: 目標を超えた 1 につき下げる出力(%)
 #define SPD_DOWN_MAX 60         // 下り坂: 下げる出力の上限(%)。82 - 60 = 22 まで
-#define SPD_DOWN_ALPHA 0.05f    // 下り坂の判定用の平均の係数(1ms ごと。時定数 約 20ms)。遅いと切れるのも遅れて、加減速を繰り返す
+#define SPD_DOWN_DECAY 0.995f   // 下り坂の速さはピークを保持し、1ms ごとにこの倍率で下げる(時定数 約 200ms)。エンコーダは断続的にしか値が出ず、平均だとブレーキが入らなかった(data0108)
 
 //------------------------------------------------------------------//
 // Constructor
@@ -295,6 +299,7 @@ volatile bool lineflag_cross = false;
 
 volatile signed int allDeviation[IMAGE_HEIGHT];
 volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う、23 行目の偏差の直近 3 フレームの中央値
+volatile signed int deviationDelta23 = 0;  // 上の中央値の 1 フレームの変化(舵の微分に使う)
 
 volatile signed int leftDeviation[IMAGE_WIDTH];
 volatile signed int rightDeviation[IMAGE_WIDTH];
@@ -1264,7 +1269,7 @@ void intTimer(void)
                 laneStraightMotorPower = 80;
                 laneDistance = 125;
 
-                laneHandleVal = -9;
+                laneHandleVal = -10;
                 laneMotorPowerLeft = 75;
                 laneMotorPowerRight = 70;
                 laneCounterMotorPowerRight = 70; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
@@ -1276,7 +1281,7 @@ void intTimer(void)
                 laneStraightMotorPower = 80;
                 laneDistance = 140;
 
-                laneHandleVal = 11;
+                laneHandleVal = 12;
                 laneMotorPowerLeft = 60;
                 laneMotorPowerRight = 70;
                 laneCounterMotorPowerRight = 70; // 旋回(55)で実際に使う右モータ(以前は 0 だった)
@@ -1305,11 +1310,11 @@ void intTimer(void)
         //   遅い平均 spdRef (時定数 約 4s)    … その日・その電池の「平地の速さ」の目安(直線のときだけ更新)
         // 電池や路面で平地の速さは大きく変わるので、固定のしきい値ではなく spdRef との比で判断する。
         //   spdFast が spdRef の SPD_UP_RATIO 倍より遅い → 上り坂: 遅れた分だけ出力を足す(上限 +SPD_UP_MAX)
-        //   spdDown(エンコーダの実値の短い平均)が SPD_TARGET_ENC より速い → 下り坂: 超えた分だけ出力を下げる(下限 -SPD_DOWN_MAX)
+        //   spdDown(エンコーダの実値のピーク保持)が SPD_TARGET_ENC より速い → 下り坂: 超えた分だけ出力を下げる(下限 -SPD_DOWN_MAX)
         {
             float encNow = (float)encoder.getCnt();
             spdFast += (encNow - spdFast) * SPD_FAST_ALPHA;
-            spdDown += (encNow - spdDown) * SPD_DOWN_ALPHA;
+            spdDown = (encNow > spdDown * SPD_DOWN_DECAY) ? encNow : spdDown * SPD_DOWN_DECAY;
             if (abs(msd_handle) <= SPD_REF_HANDLE_MAX && encNow >= SPD_REF_MIN_ENC)
             {
                 // 速いサンプル(下り坂)は 1/8 の速さでしか学習しない。電池が替わって平地の速さが本当に上がった日でも、
@@ -1337,7 +1342,14 @@ void intTimer(void)
             logSpdRef = (int)(spdRef * 10);
         }
         motor(motorSpeed, motorSpeed);
-        myHandleVal = deviationMedian23 * 0.28;
+        {
+            float dTerm = deviationDelta23 * TRACE_D_GAIN;
+            if (dTerm > TRACE_D_MAX)
+                dTerm = TRACE_D_MAX;
+            if (dTerm < -TRACE_D_MAX)
+                dTerm = -TRACE_D_MAX;
+            myHandleVal = deviationMedian23 * 0.28 + dTerm;
+        }
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= 1120 * 200)
@@ -2654,7 +2666,9 @@ void edgeTracerArrey(void)//偏差(allDivisionを作成する関数
         int a = devHistory[0], b = devHistory[1], c = devHistory[2];
         int lo = (a < b) ? a : b;
         int hi = (a < b) ? b : a;
-        deviationMedian23 = (c < lo) ? lo : ((c > hi) ? hi : c);
+        int median = (c < lo) ? lo : ((c > hi) ? hi : c);
+        deviationDelta23 = median - deviationMedian23;
+        deviationMedian23 = median;
     }
 
     //----------------------------------------------------
