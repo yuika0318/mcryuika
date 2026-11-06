@@ -288,6 +288,7 @@ volatile bool lineflag_right = false;
 volatile bool lineflag_cross = false;
 
 volatile signed int allDeviation[IMAGE_HEIGHT];
+volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う、23 行目の偏差の直近 3 フレームの中央値
 
 volatile signed int leftDeviation[IMAGE_WIDTH];
 volatile signed int rightDeviation[IMAGE_WIDTH];
@@ -1331,7 +1332,7 @@ void intTimer(void)
             logSpdRef = (int)(spdRef * 10);
         }
         motor(motorSpeed, motorSpeed);
-        myHandleVal = allDeviation[23] * 0.28;
+        myHandleVal = deviationMedian23 * 0.28;
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= 1120 * 200)
@@ -2637,6 +2638,19 @@ void edgeTracerArrey(void)//偏差(allDivisionを作成する関数
         }
     }
     //ここまででallDevisionに対して偏差を割り当てることが完了
+
+    // 端を下の行からたどるので、途中でノイズの端を拾うと線が動いていなくても偏差が 1 フレームだけ跳び、舵が振られる
+    // (実車 data0102: 線は同じ位置のまま 偏差 -3→16→-4、舵 0→-4→0)。中央値で単発の跳びを捨てる。遅れは最大 1 フレーム
+    {
+        static int devHistory[3] = {0, 0, 0};
+        devHistory[2] = devHistory[1];
+        devHistory[1] = devHistory[0];
+        devHistory[0] = allDeviation[23];
+        int a = devHistory[0], b = devHistory[1], c = devHistory[2];
+        int lo = (a < b) ? a : b;
+        int hi = (a < b) ? b : a;
+        deviationMedian23 = (c < lo) ? lo : ((c > hi) ? hi : c);
+    }
 
     //----------------------------------------------------
     //end of file edgeTracerArrey
