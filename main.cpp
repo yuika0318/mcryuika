@@ -1257,7 +1257,7 @@ void intTimer(void)
                 laneStraightMotorPower = 80;
                 laneDistance = 125;
 
-                laneHandleVal = -11;
+                laneHandleVal = -9;
                 laneMotorPowerLeft = 75;
                 laneMotorPowerRight = 70;
                 laneCounterMotorPowerRight = 70; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
@@ -1269,7 +1269,7 @@ void intTimer(void)
                 laneStraightMotorPower = 80;
                 laneDistance = 140;
 
-                laneHandleVal = 13;
+                laneHandleVal = 11;
                 laneMotorPowerLeft = 60;
                 laneMotorPowerRight = 70;
                 laneCounterMotorPowerRight = 70; // 旋回(55)で実際に使う右モータ(以前は 0 だった)
