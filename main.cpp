@@ -116,10 +116,10 @@
 #define SPD_REF_MIN_ENC 4       // 遅い平均は、停止中・極端に遅いとき(これ未満)は更新しない(停止が多い日に平地の目安が下がり続けないように)
 #define SPD_UP_GAIN 3.0f        // 上り坂: 遅れ 1 につき足す出力(%)
 #define SPD_UP_MAX 12           // 上り坂: 足す出力の上限(%)
-#define SPD_DOWN_RATIO 1.4f     // 平地の速さの何倍より速いと下り坂とみなすか
+#define SPD_DOWN_RATIO 1.7f     // 平地の速さの何倍より速いと下り坂とみなすか
 // 平地の速さの目安は、これ倍より速いサンプル(下り坂)ではほとんど更新しない(1/8 の速さ)。下り坂で目安が上がり、ブレーキが働かなくなっていた(data0084: 目安 9→15)
 #define SPD_REF_LEARN_MAX 1.3f
-#define SPD_DOWN_GAIN 8.0f      // 下り坂: 超過 1 につき下げる出力(%)。下げ幅が出力(82)を超えると逆転ブレーキになる
+#define SPD_DOWN_GAIN 6.0f      // 下り坂: 超過 1 につき下げる出力(%)。下げ幅が出力(82)を超えると逆転ブレーキになる
 #define SPD_DOWN_MAX 110        // 下り坂: 下げる出力の上限(%)。82 - 110 = -28 まで(逆転ブレーキ)
 #define SPD_DOWN_ALPHA 0.01f    // 下り坂の判定用の速い平均の係数(1ms ごと。時定数 約 100ms。坂を下って速くなるのに素早く反応させる)
 
@@ -1244,10 +1244,10 @@ void intTimer(void)
                 laneStraightMotorPower = 80;
                 laneDistance = 125;
 
-                laneHandleVal = -12;
+                laneHandleVal = -11;
                 laneMotorPowerLeft = 80;
-                laneMotorPowerRight = 60;
-                laneCounterMotorPowerRight = 60; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
+                laneMotorPowerRight = 70;
+                laneCounterMotorPowerRight = 70; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
             }
             else if (lineflag_left)
             {
