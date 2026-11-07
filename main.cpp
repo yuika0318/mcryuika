@@ -168,6 +168,10 @@
 #define ZONE_RECOVER_MOTOR 70
 #define ZONE_START_MOTOR 68     // 走り始めから最初のイベントまでの出力の上限。下りの場所がイベントから分からないので全部抑える(data0014)
 #define ZONE_SLEW 0.1f           // 1ms に変える出力(%)
+// 最終の出力を下げるブレーキ。spdMotor を下げても、場所の上限より下には効かなかった(data0021: 31〜34 を読んでも出力 67 のまま線を外した)
+#define ZONE_BRAKE_ENC 30        // エンコーダの実値がこれ以上なら下げる
+#define ZONE_BRAKE_RATE 0.3f     // 1ms に下げる出力(%)
+#define ZONE_BRAKE_MIN 50.0f     // 出力の下限(%)
 #define SPD_BRAKE_ENC 33         // 下り坂のブレーキ: エンコーダの実値がこれを超えたら強く下げる。35 だとカーブで 34 のまま入らず線を外した(data0161)
 #define SPD_BRAKE_RATE 0.03f     // 超えた 1 につき、1ms に下げる出力(%)
 #define SPD_MOTOR_MAX 80         // 出力の上限(%)。86 だと速すぎてカーブで線を外した(data0145)
@@ -1374,6 +1378,14 @@ void intTimer(void)
                 zoneMotor -= ZONE_SLEW;
             else if (zoneMotor < zoneCap)
                 zoneMotor += ZONE_SLEW;
+            if (encNow >= ZONE_BRAKE_ENC)
+            {
+                if (zoneMotor > spdMotor)
+                    zoneMotor = spdMotor;
+                zoneMotor -= ZONE_BRAKE_RATE;
+                if (zoneMotor < ZONE_BRAKE_MIN)
+                    zoneMotor = ZONE_BRAKE_MIN;
+            }
             motorSpeed = (int)((spdMotor < zoneMotor) ? spdMotor : zoneMotor);
             logSpdAdj = motorSpeed - motorAcsel;
             logSpdFast = (int)(spdFast * 10);
