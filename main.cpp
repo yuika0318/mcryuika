@@ -109,8 +109,11 @@
 #define LANE_LEFT_POS_OVER 3      // 線の位置がこれより右だとハンドルを減らす
 #define LANE_LEFT_POS_UNDER -4    // 線の位置がこれより左だとハンドルを増やす
 #define LANE_LEFT_POS_GAIN 0.2f
+// レーン復帰の直後は舵のゲインを下げる。線を通り越したあとに大きく切り返して反対側へ落ちた(実車 data0043, 0044: 舵 16)
+#define LANE_RECOVER_GAIN_MS 1200
+#define LANE_RECOVER_GAIN 0.17f
 #define LANE_LEFT_LESS_MAX 1.5f
-#define LANE_LEFT_MORE_MAX 1.0f
+#define LANE_LEFT_MORE_MAX 0.0f  // 増やす補正は使わない。線が左にあるときに増やすと通り越した(実車 data0044)
 // 右クランクのこの時間(ms)のあいだは、左レーンのハーフが少し欠けていても読む。左レーンは右クランクの約 2 秒後にある
 // (実車 data0011: 左 18・右 0・行全体 82 で見逃した)。この時間の外で緩めると誤検出が増える
 #define HALF_LEFT_FROM_MS 1500
@@ -173,7 +176,7 @@
 #define SPD_RATE 0.01f           // 目標との差 1 につき、1ms に変える出力(%)
 #define SPD_MOTOR_MIN 50         // 出力の下限(%)
 // 上り坂の加速。速さが平地の目安のこの倍率より遅いと、遅れた分だけ出力を足す。場所のブレーキの上限より優先する
-#define SPD_UP_RATIO 0.3f
+#define SPD_UP_RATIO 0.55f
 #define SPD_UP_GAIN 5.0f
 #define SPD_UP_MAX 16
 // 場所のブレーキ。エンコーダは下り坂でも 16〜17 で頭打ちになる走りがある(data0007)ので、イベントからの時間で出力を抑える
@@ -1349,7 +1352,7 @@ void intTimer(void)
                 laneCutMin = LANE_CUT_MIN_RIGHT;
                 laneCutMax = LANE_CUT_MAX_RIGHT;
                 laneMaxMs = LANE_MAX_MS_RIGHT;
-                laneHandleVal = -12.0f;
+                laneHandleVal = -11.5f;
                 laneMotorPowerLeft = 75;
                 laneMotorPowerRight = 60;
                 laneCounterMotorPowerRight = 60; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
@@ -1429,7 +1432,7 @@ void intTimer(void)
             logSpdRef = (int)(spdRef * 10);
         }
         motor(motorSpeed, motorSpeed);
-        myHandleVal = deviationMedian23 * 0.242;
+        myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : 0.242f);
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= 1120 * 200)
