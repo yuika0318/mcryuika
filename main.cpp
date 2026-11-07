@@ -95,7 +95,16 @@
 #define LANE_CUT_MIN_RIGHT 0
 // 右レーンは 53 でこの時間(ms)がすぎたら、切れ目を読めなくても曲げ始める。読むのが遅い回は曲がり始めがばらついた(100〜134ms)
 #define LANE_CUT_MAX_RIGHT 100
-#define LANE_CUT_MAX_LEFT 85
+#define LANE_CUT_MAX_LEFT 70
+// 右レーンのハンドルの補正。曲げ始めの直前に線が右へ動いていると車は左を向いていて足りず(18〜22)、線がすでに左にあると曲げすぎる(-4〜-8)
+// 右レーン 31 回の集計より。固定の値ではどちらかが失敗するので、走りごとに補正する
+#define LANE_ROW_SCAN 60          // 線の位置を見る行
+#define LANE_SLOPE_FROM 12        // 線の動きがこれより大きいとハンドルを増やす
+#define LANE_SLOPE_GAIN 0.2f
+#define LANE_SLOPE_MAX 2.0f
+#define LANE_POS_FROM -2          // 線の位置がこれより左だとハンドルを減らす
+#define LANE_POS_GAIN 0.2f
+#define LANE_POS_MAX 1.0f
 // 右クランクのこの時間(ms)のあいだは、左レーンのハーフが少し欠けていても読む。左レーンは右クランクの約 2 秒後にある
 // (実車 data0011: 左 18・右 0・行全体 82 で見逃した)。この時間の外で緩めると誤検出が増える
 #define HALF_LEFT_FROM_MS 1500
@@ -344,6 +353,8 @@ volatile signed int allDeviation[IMAGE_HEIGHT];
 volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う、23 行目の偏差の直近 3 フレームの中央値
 volatile bool laneLost = false; // レーンチェンジ中、手前の行のセンターラインがいったん切れたら true
 volatile int laneCutMin = 0; // 53 で曲げ始めるまでの最低の待ち時間(ms)
+volatile float laneTurnHandle = 0.0f; // 実際に切る舵(補正後)
+volatile int lanePos[4] = {0, 0, 0, 0}; // 52・53 の線の位置(新しい順。画像の中心から、右が正)
 volatile int crankCandTime = -1; // 23 で左クランクの候補を見つけた時刻(cnt1)。-1 はなし
 volatile int laneCutMax = LANE_CUT_MAX_LEFT; // 53 で曲げ始めるまでの最長の待ち時間(ms)
 volatile int laneMaxMs = LANE_MAX_MS_LEFT; // 55 の旋回の最長の時間(ms)
@@ -421,6 +432,7 @@ typedef struct
     signed int cntR2;   // 10 行手前の行で、右側の明るい画素数
     signed int dev23;   // 舵に使う 23 行目の偏差(中央値)
     signed int zone;    // 場所のブレーキの種類
+    signed int laneH;   // レーンの補正後の舵(10 倍)
     // signed int imageData1[160]; // 白線検出時に使用する生データ
 
     // signed int imageData2[160]; // 白線検出時に使用する生データ
@@ -718,9 +730,9 @@ int main(void)
                 {
                     fprintf(fp, "%d,", log_data[i].imageData0[t]);
                 }
-                fprintf(fp, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,", log_data[i].spdAdj, log_data[i].spdFast, log_data[i].spdRef,
+                fprintf(fp, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,", log_data[i].spdAdj, log_data[i].spdFast, log_data[i].spdRef,
                         log_data[i].thr, log_data[i].thMax, log_data[i].thLo, log_data[i].thHoldF,
-                        log_data[i].cntL, log_data[i].cntR, log_data[i].brightN, log_data[i].cntL2, log_data[i].cntR2, log_data[i].dev23, log_data[i].zone);
+                        log_data[i].cntL, log_data[i].cntR, log_data[i].brightN, log_data[i].cntL2, log_data[i].cntR2, log_data[i].dev23, log_data[i].zone, log_data[i].laneH);
 
                 fprintf(fp, "\n");
 
@@ -1125,6 +1137,7 @@ void intTimer(void)
             log_data[log_no].cntR2 = logRightCount2;
             log_data[log_no].dev23 = deviationMedian23;
             log_data[log_no].zone = zoneKind;
+            log_data[log_no].laneH = (int)(laneTurnHandle * 10.0f);
             for (int i = 0; i < 160; i++)
             {
                 log_data[log_no].imageData0[i] = getImage(i, 60);
@@ -1560,6 +1573,27 @@ void intTimer(void)
         {
 
             pattern = 55;
+            laneTurnHandle = laneHandleVal;
+            if (laneHandleVal < 0)
+            {
+                float slope = (float)(lanePos[0] - lanePos[3]);
+                float pos = (lanePos[0] + lanePos[1] + lanePos[2] + lanePos[3]) / 4.0f;
+                float extra = 0.0f;
+                if (slope > LANE_SLOPE_FROM)
+                {
+                    extra = (slope - LANE_SLOPE_FROM) * LANE_SLOPE_GAIN;
+                    if (extra > LANE_SLOPE_MAX)
+                        extra = LANE_SLOPE_MAX;
+                }
+                if (pos < LANE_POS_FROM)
+                {
+                    float less = (LANE_POS_FROM - pos) * LANE_POS_GAIN;
+                    if (less > LANE_POS_MAX)
+                        less = LANE_POS_MAX;
+                    extra -= less;
+                }
+                laneTurnHandle = laneHandleVal - extra;
+            }
             led_m(100, 1, 0, 0);
 
             cnt1 = 0;
@@ -1574,7 +1608,7 @@ void intTimer(void)
 
     case 55:
 
-        handleFine(laneHandleVal);
+        handleFine(laneTurnHandle);
         motor(laneMotorPowerLeft, laneCounterMotorPowerRight);
         // 曲げて進むと、切れていた(手前の行の)センターラインが、新しい位置で見えてくる。
         // いったん切れたあとにセンターラインが見えたら、通常トレースへ復帰する(最短 LANE_MIN_MS)
@@ -2275,6 +2309,40 @@ void createLineFlag(int rowNum)
     }
     // lineflag_left = leftCount > crossCountThreshold / 2;
     // lineflag_right = rightCount > crossCountThreshold / 2;
+    // 52・53 では線の位置を記録する。曲げ始めのハンドルの補正に使う
+    if (pattern == 52 || pattern == 53)
+    {
+        int best = 999;
+        int x = 0;
+        while (x < IMAGE_WIDTH)
+        {
+            if (getImage(x, LANE_ROW_SCAN) > brightnessThreshold)
+            {
+                int start = x;
+                while (x < IMAGE_WIDTH && getImage(x, LANE_ROW_SCAN) > brightnessThreshold)
+                {
+                    x++;
+                }
+                int width = x - start;
+                int center = (start + x) / 2 - IMAGE_CENTER;
+                if (width >= 8 && width <= 70 && abs(center) < abs(best))
+                {
+                    best = center;
+                }
+            }
+            else
+            {
+                x++;
+            }
+        }
+        if (best != 999)
+        {
+            lanePos[3] = lanePos[2];
+            lanePos[2] = lanePos[1];
+            lanePos[1] = lanePos[0];
+            lanePos[0] = best;
+        }
+    }
     logLeftCount = leftCount; // ログ用
     logRightCount = rightCount;
     {
