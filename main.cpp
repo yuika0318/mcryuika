@@ -108,6 +108,8 @@
 #define LANE_GAIN_53 0.15f
 // 左クランクの時間(ms)
 #define CRANK_LEFT_MS 425
+// 右クランクの時間(ms)。入口の速度がほぼ 0 のときは回りが足りなかった(実車 data0030)
+#define CRANK_RIGHT_MS 420
 // 片側だけの判定でも、行全体の明るい画素数がこれ以上ならクロスとして扱う。本物のハーフは 107 以下(p52 の途中は 104 以下)
 // クロスは 2 フレームに割れて片側ずつ映ることがある(実車 data0143: 左 12・右 29・107 のあと 左 29・右 26・116)
 #define CROSS_N_MIN 108
@@ -1497,7 +1499,7 @@ void intTimer(void)
     case 41:
         // 右クランククリア処理　安定するまで少し待つ
         led_m(100, 0, 1, 1);
-        if (cnt1>= 400)
+        if (cnt1>= CRANK_RIGHT_MS)
         {
            // while(1) motor(0, 0);
             encoder.clear();
