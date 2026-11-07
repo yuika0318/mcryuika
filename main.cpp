@@ -133,13 +133,13 @@
 #define SPD_REF_INIT 8.0f       // 遅い平均の初期値(走り出しの目安)
 #define SPD_REF_HANDLE_MAX 8    // 遅い平均を更新する・上り坂の加速をするのは、舵がこれ以下(ほぼ直線)のときだけ
 #define SPD_REF_MIN_ENC 4       // 遅い平均は、停止中・極端に遅いとき(これ未満)は更新しない(停止が多い日に平地の目安が下がり続けないように)
-#define SPD_TARGET_ENC 14.0f    // 通常トレースの速さの目標(ピーク保持したエンコーダの値)。前の電池の安定した走りの平均 12〜14(data0107, 0134, 0139)
+#define SPD_TARGET_ENC 33.0f    // 通常トレースの速さの目標(エンコーダの実値)。これより遅ければ出力を上げ、速ければ下げる
+#define SPD_VALID_ENC 20         // エンコーダはよく 0 や途中の値を読むので、これ以上を読んだときだけ目標と比べる
 // 平地の速さの目安は、これ倍より速いサンプル(下り坂)ではほとんど更新しない(1/8 の速さ)。下り坂で目安が上がり、ブレーキが働かなくなっていた(data0084: 目安 9→15)
 #define SPD_REF_LEARN_MAX 1.3f
-#define SPD_RATE 0.002f          // 目標との差 1 につき、1ms に変える出力(%)。遅ければ上げ続け、速ければ下げ続けるので、電池が変わっても目標の速さに落ち着く
+#define SPD_RATE 0.01f           // 目標との差 1 につき、1ms に変える出力(%)
 #define SPD_MOTOR_MIN 60         // 出力の下限(%)
-#define SPD_MOTOR_MAX 80         // 出力の上限(%)。86 だと張り付いて速すぎ、カーブで線を外した(data0145)
-#define SPD_DOWN_DECAY 0.995f   // 下り坂の速さはピークを保持し、1ms ごとにこの倍率で下げる(時定数 約 200ms)。エンコーダは断続的にしか値が出ず、平均だとブレーキが入らなかった(data0108)
+#define SPD_MOTOR_MAX 83         // 出力の上限(%)。86 だと速すぎてカーブで線を外した(data0145)
 
 //------------------------------------------------------------------//
 // Constructor
@@ -272,7 +272,7 @@ volatile int msd_handle, msd_l, msd_r;
 //------------------------------------------------------------------//
 volatile int motorSpeed;  // モーター出力指示の変数
 volatile float spdMotor = 74.0f; // Un6�n��(%)
-volatile float spdFast = SPD_REF_INIT, spdRef = SPD_REF_INIT, spdDown = SPD_REF_INIT;      // 坂の速度制御の移動平均(速い平均・遅い平均)
+volatile float spdFast = SPD_REF_INIT, spdRef = SPD_REF_INIT;      // 坂の速度制御の移動平均(速い平均・遅い平均)
 volatile int logSpdAdj = 0, logSpdFast = 0, logSpdRef = 0; // ログ専用
 // 線の明るさのしきい値の自動調整(createLineFlag)。詳しくは createLineFlag のコメント
 volatile bool thInit = false, thHold = false;
@@ -1297,17 +1297,19 @@ void intTimer(void)
         
         motorAcsel = 74;  // ログの基準の出力
         // 速さの制御。目標より遅ければ出力を上げ、速ければ下げる。
-        // エンコーダは走っていても 0 を読むことがあるので、ピーク保持した spdDown を今の速さとして使う
+        // エンコーダは走っていても 0 を読むことがあるので、SPD_VALID_ENC 以上を読んだときの値だけ使う
         {
             float encNow = (float)encoder.getCnt();
             spdFast += (encNow - spdFast) * SPD_FAST_ALPHA;
-            spdDown = (encNow > spdDown * SPD_DOWN_DECAY) ? encNow : spdDown * SPD_DOWN_DECAY;
             if (abs(msd_handle) <= SPD_REF_HANDLE_MAX && encNow >= SPD_REF_MIN_ENC)
             {
                 float refAlpha = (encNow <= spdRef * SPD_REF_LEARN_MAX) ? SPD_REF_ALPHA : SPD_REF_ALPHA / 8.0f;
                 spdRef += (encNow - spdRef) * refAlpha;
             }
-            spdMotor += (SPD_TARGET_ENC - spdDown) * SPD_RATE;
+            if (encNow >= SPD_VALID_ENC)
+            {
+                spdMotor += (SPD_TARGET_ENC - encNow) * SPD_RATE;
+            }
             if (spdMotor < SPD_MOTOR_MIN)
                 spdMotor = SPD_MOTOR_MIN;
             if (spdMotor > SPD_MOTOR_MAX)
@@ -1318,7 +1320,7 @@ void intTimer(void)
             logSpdRef = (int)(spdRef * 10);
         }
         motor(motorSpeed, motorSpeed);
-        myHandleVal = deviationMedian23 * 0.25;
+        myHandleVal = deviationMedian23 * 0.245;
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= 1120 * 200)
