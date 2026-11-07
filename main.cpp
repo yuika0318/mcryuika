@@ -172,6 +172,10 @@
 #define SPD_REF_LEARN_MAX 1.3f
 #define SPD_RATE 0.01f           // 目標との差 1 につき、1ms に変える出力(%)
 #define SPD_MOTOR_MIN 50         // 出力の下限(%)
+// 上り坂の加速。速さが平地の目安のこの倍率より遅いと、遅れた分だけ出力を足す。場所のブレーキの上限より優先する
+#define SPD_UP_RATIO 0.3f
+#define SPD_UP_GAIN 3.0f
+#define SPD_UP_MAX 12
 // 場所のブレーキ。エンコーダは下り坂でも 16〜17 で頭打ちになる走りがある(data0007)ので、イベントからの時間で出力を抑える
 // 下りは左レーン復帰の 5〜6.5 秒後、落ちたカーブは右クランクの 5〜5.5 秒後(data0120〜0164 で 35 以上を読んだ場所)
 #define ZONE_LANE_FROM_MS 4700
@@ -1412,6 +1416,14 @@ void intTimer(void)
                     zoneMotor = ZONE_BRAKE_MIN;
             }
             motorSpeed = (int)((spdMotor < zoneMotor) ? spdMotor : zoneMotor);
+            float upTh = spdRef * SPD_UP_RATIO;
+            if (spdFast < upTh && abs(msd_handle) <= SPD_REF_HANDLE_MAX)
+            {
+                int upAdj = (int)((upTh - spdFast) * SPD_UP_GAIN);
+                if (upAdj > SPD_UP_MAX)
+                    upAdj = SPD_UP_MAX;
+                motorSpeed += upAdj;
+            }
             logSpdAdj = motorSpeed - motorAcsel;
             logSpdFast = (int)(spdFast * 10);
             logSpdRef = (int)(spdRef * 10);
