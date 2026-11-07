@@ -1275,9 +1275,9 @@ void intTimer(void)
                 laneCutMin = LANE_CUT_MIN_RIGHT;
                 laneMaxMs = LANE_MAX_MS_RIGHT;
                 laneHandleVal = -11;
-                laneMotorPowerLeft = 75;
-                laneMotorPowerRight = 70;
-                laneCounterMotorPowerRight = 70; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
+                laneMotorPowerLeft = 82;
+                laneMotorPowerRight = 65;
+                laneCounterMotorPowerRight = 65; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
             }
             else if (lineflag_left)
             {
@@ -1290,8 +1290,8 @@ void intTimer(void)
                 laneMaxMs = LANE_MAX_MS_LEFT;
                 laneHandleVal = 13;
                 laneMotorPowerLeft = 60;
-                laneMotorPowerRight = 70;
-                laneCounterMotorPowerRight = 70; // 旋回(55)で実際に使う右モータ(以前は 0 だった)
+                laneMotorPowerRight = 75;
+                laneCounterMotorPowerRight = 75; // 旋回(55)で実際に使う右モータ(以前は 0 だった)
             }
         }
         
