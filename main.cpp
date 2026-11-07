@@ -1272,7 +1272,7 @@ void intTimer(void)
                 laneDistance = 125;
 
                 laneCutMin = LANE_CUT_MIN_RIGHT;
-                laneHandleVal = -9;
+                laneHandleVal = -10;
                 laneMotorPowerLeft = 75;
                 laneMotorPowerRight = 70;
                 laneCounterMotorPowerRight = 70; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
