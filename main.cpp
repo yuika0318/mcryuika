@@ -88,7 +88,7 @@
 // レーンチェンジの旋回(55)で、センターラインが見えても復帰してよくなる最短時間(ms)
 #define LANE_MIN_MS 150 // ハンドルのキープ時間。これだけ旋回してから、センターラインが見えたら復帰する
 // 旋回の最長の時間(ms)。キープ時間より長くする。長いと曲げすぎる
-#define LANE_MAX_MS_RIGHT 175
+#define LANE_MAX_MS_RIGHT 160
 #define LANE_MAX_MS_LEFT 175
 // 右レーンは 53 で最低これだけ待ってから曲げ始める(ms)。切れ目を早く読むと曲げ始めが早すぎ、左の線を取った
 // (実車 data0110, 0111, 0138: 84〜85ms で失敗。data0104, 0107, 0108, 0139: 102〜119ms で成功)
@@ -162,11 +162,11 @@
 #define ZONE_LANE_MOTOR 62
 #define ZONE_CRANK_FROM_MS 500
 #define ZONE_CRANK_TO_MS 6200
-#define ZONE_CRANK_MOTOR 68
+#define ZONE_CRANK_MOTOR 71
 // レーンチェンジ復帰の直後は線を取り直す間だけ遅くする。出力 80 のままだと舵が振れた(data0016)
 #define ZONE_RECOVER_MS 1500
 #define ZONE_RECOVER_MOTOR 70
-#define ZONE_START_MOTOR 68     // 走り始めから最初のイベントまでの出力の上限。下りの場所がイベントから分からないので全部抑える(data0014)
+#define ZONE_START_MOTOR 71     // 走り始めから最初のイベントまでの出力の上限。下りの場所がイベントから分からないので全部抑える(data0014)
 #define ZONE_SLEW 0.1f           // 1ms に変える出力(%)
 // 最終の出力を下げるブレーキ。spdMotor を下げても、場所の上限より下には効かなかった(data0021: 31〜34 を読んでも出力 67 のまま線を外した)
 #define ZONE_BRAKE_ENC 30        // エンコーダの実値がこれ以上なら下げる
