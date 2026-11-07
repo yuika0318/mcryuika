@@ -102,9 +102,17 @@
 // (実車 data0092: 右クランクのクロスが 左 29・右 17 に欠けて左レーンチェンジに化けたが、手前の行は左右とも 29 だった)
 // クロスのフレームが画素数 0 に欠けることがある(実車 data0108: 次のフレームの手前の行が 左 29・右 23)。26 では拾えなかったので 22 にした
 #define CROSS_NEAR_MIN 22
-// 通常トレースの舵の微分のゲインと上限。P だけだと 1 秒に 2〜3 回の揺れが続く(実車 data0108)ので、偏差の変化で先に戻す
-#define TRACE_D_GAIN 0.5f
-#define TRACE_D_MAX 6
+// 通常トレースの舵に微分は使わない。線が止まっていても偏差のノイズを増幅して舵が振れた(実車 data0124: 線はそのまま舵 -8→8→-5)
+// 片側の画素数がこれ以上で行全体が HALF_N_MIN 以上なら、ハーフとして扱う。普通の判定は 28 以上で、1 画素足りないと見逃す
+// (実車 data0124: 左レーンのハーフが 左 27・行全体 92 で見逃された)
+#define HALF_LINE_MIN 26
+// 52 で手前の行の左右がどちらもこれ以上、かつ検出の行の画素数が下の値以上なら、クロスとして扱う
+// (実車 data0123: 左クランクのクロスが 右だけ映って右ハーフ扱いになった。本物のハーフでは検出の行の画素数は 40 台)
+#define CROSS_NEAR_P52_MIN 26
+#define CROSS_NEAR_P52_N 70
+// 右レーンは 54 の直進を短くして、早く曲がり始める
+#define LANE_TURN_DELAY_RIGHT 20
+#define LANE_TURN_DELAY_LEFT 55
 // レーンチェンジの復帰後(56)に線を取り直す設定。2 本の線の真ん中に出ると、通常トレースは中央に近いほうの違う線を取ることがある
 // (実車 data0111: 右レーンのあと左の線へ曲がった)。本物の線は曲がった側の端から中央へ入ってくるので、それを待つ
 #define LANE_LOCK_MIN 30      // 曲がった側でこの画素より外の線を見つけたら、本物の線として追う
@@ -306,7 +314,7 @@ volatile bool lineflag_cross = false;
 
 volatile signed int allDeviation[IMAGE_HEIGHT];
 volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う、23 行目の偏差の直近 3 フレームの中央値
-volatile signed int deviationDelta23 = 0;  // 上の中央値の 1 フレームの変化(舵の微分に使う)
+volatile int laneTurnDelay = LANE_TURN_DELAY_LEFT; // 54 の直進の時間(ms)
 volatile int laneLineX = LANE_LINE_NONE; // 56 で選んだ線の位置(画像の中心から。右が正)
 volatile int laneDir = 0;                // レーンチェンジの向き(右 1、左 -1)
 volatile bool laneLineLocked = false;    // 56 で曲がった側の線を見つけたら true
@@ -1254,6 +1262,17 @@ void intTimer(void)
                 lineflag_left = false;
                 lineflag_right = false;
             }
+            if (!lineflag_cross && !lineflag_left && !lineflag_right && logBrightTotal >= HALF_N_MIN)
+            {
+                if (logLeftCount >= HALF_LINE_MIN && logRightCount < HALF_LINE_MIN)
+                {
+                    lineflag_left = true;
+                }
+                else if (logRightCount >= HALF_LINE_MIN && logLeftCount < HALF_LINE_MIN)
+                {
+                    lineflag_right = true;
+                }
+            }
             if (lineflag_cross)
             {
                 encoder.clear();
@@ -1268,7 +1287,8 @@ void intTimer(void)
                 laneDistance = 125;
 
                 laneDir = 1;
-                laneHandleVal = -9;
+                laneTurnDelay = LANE_TURN_DELAY_RIGHT;
+                laneHandleVal = -11;
                 laneMotorPowerLeft = 80;
                 laneMotorPowerRight = 70;
                 laneCounterMotorPowerRight = 70; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
@@ -1281,6 +1301,7 @@ void intTimer(void)
                 laneDistance = 140;
 
                 laneDir = -1;
+                laneTurnDelay = LANE_TURN_DELAY_LEFT;
                 laneHandleVal = 11;
                 laneMotorPowerLeft = 60;
                 laneMotorPowerRight = 70;
@@ -1342,14 +1363,7 @@ void intTimer(void)
             logSpdRef = (int)(spdRef * 10);
         }
         motor(motorSpeed, motorSpeed);
-        {
-            float dTerm = deviationDelta23 * TRACE_D_GAIN;
-            if (dTerm > TRACE_D_MAX)
-                dTerm = TRACE_D_MAX;
-            if (dTerm < -TRACE_D_MAX)
-                dTerm = -TRACE_D_MAX;
-            myHandleVal = deviationMedian23 * 0.28 + dTerm;
-        }
+        myHandleVal = deviationMedian23 * 0.28;
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= 1120 * 200)
@@ -1476,7 +1490,7 @@ void intTimer(void)
         // 中心線の帯が窓に寄ってきて片側だけ満たすことがあり、左レーンチェンジが「クロス→クランク」に化けた
         // (実車 data0051: 左を検出した直後に右だけ映った / data0056: 右の誤検出の直後に左が映った)。
         // クロスは左右が同じフレームで両方映ったとき(lineflag_cross)だけにする
-        if (lineflag_cross == 1)
+        if (lineflag_cross == 1 || (logLeftCount2 >= CROSS_NEAR_P52_MIN && logRightCount2 >= CROSS_NEAR_P52_MIN && logBrightTotal >= CROSS_NEAR_P52_N))
         {
             pattern = 22;
             break;
@@ -1520,7 +1534,7 @@ void intTimer(void)
 
         motor(laneStraightMotorPower, laneStraightMotorPower);
        //while(1) motor(0, 0);
-        if (cnt1 >= 55)
+        if (cnt1 >= laneTurnDelay)
         {
 
             pattern = 55;
@@ -2732,7 +2746,6 @@ void edgeTracerArrey(void)//偏差(allDivisionを作成する関数
         int lo = (a < b) ? a : b;
         int hi = (a < b) ? b : a;
         int median = (c < lo) ? lo : ((c > hi) ? hi : c);
-        deviationDelta23 = median - deviationMedian23;
         deviationMedian23 = median;
     }
 
