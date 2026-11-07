@@ -88,7 +88,9 @@
 // レーンチェンジの旋回(55)の時間(ms)。「舵 × 時間」で車の向きが決まる。線が見えるまで曲げると、曲げ始めを早めた分だけ長く曲がり、
 // 線を通り越して隣の線を取った(実車 data0129〜0131: 旋回 250ms。成功していたときは 218〜234ms)ので、時間だけで終える
 #define LANE_TURN_MS_RIGHT 190
-#define LANE_TURN_MS_LEFT 205
+#define LANE_TURN_MS_LEFT 185
+// 53 でセンターラインの切れ目を待つ最長の時間(ms)。遅れると曲げ始めが遅れ、線に届かなかった(実車 data0132: 204ms、成功は 68〜85ms)
+#define LANE_CUT_MAX_MS 150
 // レーンチェンジ(52・53)の舵のゲイン。手前の行(近く)を見ているので、通常より下げる
 #define LANE_GAIN_52 0.25f
 #define LANE_GAIN_53 0.15f
@@ -1508,13 +1510,7 @@ void intTimer(void)
     case 53:
         // ハーフライン後のトレース、レーンチェンジ
 
-        if(cnt1>1800)
-        {
-            pattern =11;
-            cnt1=0;
-            break;
-        }
-        if (!lineflag_center)
+        if (!lineflag_center || cnt1 >= LANE_CUT_MAX_MS)
         {
 
             pattern = 54;
