@@ -139,9 +139,9 @@
 #define SPD_REF_LEARN_MAX 1.3f
 #define SPD_RATE 0.01f           // 目標との差 1 につき、1ms に変える出力(%)
 #define SPD_MOTOR_MIN 50         // 出力の下限(%)
-#define SPD_BRAKE_ENC 35         // 下り坂のブレーキ: エンコーダの実値がこれを超えたら強く下げる。平地は 28〜34、下り坂は 39〜41(data0156, 0158)
+#define SPD_BRAKE_ENC 33         // 下り坂のブレーキ: エンコーダの実値がこれを超えたら強く下げる。35 だとカーブで 34 のまま入らず線を外した(data0161)
 #define SPD_BRAKE_RATE 0.03f     // 超えた 1 につき、1ms に下げる出力(%)
-#define SPD_MOTOR_MAX 81         // 出力の上限(%)。86 だと速すぎてカーブで線を外した(data0145)
+#define SPD_MOTOR_MAX 80         // 出力の上限(%)。86 だと速すぎてカーブで線を外した(data0145)
 
 //------------------------------------------------------------------//
 // Constructor
@@ -1277,10 +1277,10 @@ void intTimer(void)
 
                 laneCutMin = LANE_CUT_MIN_RIGHT;
                 laneMaxMs = LANE_MAX_MS_RIGHT;
-                laneHandleVal = -11.5f;
-                laneMotorPowerLeft = 82;
-                laneMotorPowerRight = 65;
-                laneCounterMotorPowerRight = 65; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
+                laneHandleVal = -11.0f;
+                laneMotorPowerLeft = 75;
+                laneMotorPowerRight = 70;
+                laneCounterMotorPowerRight = 70; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
             }
             else if (lineflag_left)
             {
