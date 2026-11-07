@@ -88,7 +88,7 @@
 // レーンチェンジの旋回(55)で、センターラインが見えても復帰してよくなる最短時間(ms)
 #define LANE_MIN_MS 180 // ハンドルのキープ時間。これだけ旋回してから、センターラインが見えたら復帰する
 // センターラインが見えなかったときの最長の旋回時間(ms)。キープ時間(180ms)より長くする必要がある
-#define LANE_MAX_MS 300
+#define LANE_MAX_MS 240
 // レーンチェンジ(52・53)の舵のゲイン。手前の行(近く)を見ているので、通常より下げる
 #define LANE_GAIN_52 0.25f
 #define LANE_GAIN_53 0.15f
@@ -150,8 +150,8 @@
 #define SPD_TARGET_ENC 26.0f    // 下り坂: この速さ(エンコーダの実値)に近づける。30 だと坂で 33 まで出て揺れが広がり線を外した(data0126)。20 は平地でブレーキが入り続けた(data0118)
 // 平地の速さの目安は、これ倍より速いサンプル(下り坂)ではほとんど更新しない(1/8 の速さ)。下り坂で目安が上がり、ブレーキが働かなくなっていた(data0084: 目安 9→15)
 #define SPD_REF_LEARN_MAX 1.3f
-#define SPD_DOWN_GAIN 5.0f      // 下り坂: 目標を超えた 1 につき下げる出力(%)
-#define SPD_DOWN_MAX 40         // 下り坂: 下げる出力の上限(%)。82 - 40 = 42 まで。エンコーダがよく読める日に平地で下げすぎないよう抑える
+#define SPD_DOWN_GAIN 3.0f      // 下り坂: 目標を超えた 1 につき下げる出力(%)。強く下げると舵の揺れが増えた(data0127, 0128: ブレーキの秒の舵幅 23〜29、それ以外 15〜18)
+#define SPD_DOWN_MAX 20         // 下り坂: 下げる出力の上限(%)。82 - 20 = 62 まで
 #define SPD_DOWN_DECAY 0.995f   // 下り坂の速さはピークを保持し、1ms ごとにこの倍率で下げる(時定数 約 200ms)。エンコーダは断続的にしか値が出ず、平均だとブレーキが入らなかった(data0108)
 
 //------------------------------------------------------------------//
@@ -1289,7 +1289,7 @@ void intTimer(void)
                 laneDir = 1;
                 laneTurnDelay = LANE_TURN_DELAY_RIGHT;
                 laneHandleVal = -9;
-                laneMotorPowerLeft = 80;
+                laneMotorPowerLeft = 75;
                 laneMotorPowerRight = 70;
                 laneCounterMotorPowerRight = 70; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
             }
