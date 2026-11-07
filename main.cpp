@@ -88,13 +88,13 @@
 // レーンチェンジの旋回(55)で、センターラインが見えても復帰してよくなる最短時間(ms)
 #define LANE_MIN_MS 150 // ハンドルのキープ時間。これだけ旋回してから、センターラインが見えたら復帰する
 // 旋回の最長の時間(ms)。キープ時間より長くする。長いと曲げすぎる
-#define LANE_MAX_MS_RIGHT 160
+#define LANE_MAX_MS_RIGHT 175
 #define LANE_MAX_MS_LEFT 175
 // 右レーンは 53 で最低これだけ待ってから曲げ始める(ms)。切れ目を早く読むと曲げ始めが早すぎ、左の線を取った
 // (実車 data0110, 0111, 0138: 84〜85ms で失敗。data0104, 0107, 0108, 0139: 102〜119ms で成功)
 #define LANE_CUT_MIN_RIGHT 0
 // 右レーンは 53 でこの時間(ms)がすぎたら、切れ目を読めなくても曲げ始める。読むのが遅い回は曲がり始めがばらついた(100〜134ms)
-#define LANE_CUT_MAX_RIGHT 85
+#define LANE_CUT_MAX_RIGHT 100
 #define LANE_CUT_MAX_LEFT 85
 // 右クランクのこの時間(ms)のあいだは、左レーンのハーフが少し欠けていても読む。左レーンは右クランクの約 2 秒後にある
 // (実車 data0011: 左 18・右 0・行全体 82 で見逃した)。この時間の外で緩めると誤検出が増える
@@ -417,6 +417,8 @@ typedef struct
     signed int brightN; // 行全体で明るい画素数
     signed int cntL2;   // 10 行手前の行で、左側の明るい画素数
     signed int cntR2;   // 10 行手前の行で、右側の明るい画素数
+    signed int dev23;   // 舵に使う 23 行目の偏差(中央値)
+    signed int zone;    // 場所のブレーキの種類
     // signed int imageData1[160]; // 白線検出時に使用する生データ
 
     // signed int imageData2[160]; // 白線検出時に使用する生データ
@@ -714,9 +716,9 @@ int main(void)
                 {
                     fprintf(fp, "%d,", log_data[i].imageData0[t]);
                 }
-                fprintf(fp, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,", log_data[i].spdAdj, log_data[i].spdFast, log_data[i].spdRef,
+                fprintf(fp, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,", log_data[i].spdAdj, log_data[i].spdFast, log_data[i].spdRef,
                         log_data[i].thr, log_data[i].thMax, log_data[i].thLo, log_data[i].thHoldF,
-                        log_data[i].cntL, log_data[i].cntR, log_data[i].brightN, log_data[i].cntL2, log_data[i].cntR2);
+                        log_data[i].cntL, log_data[i].cntR, log_data[i].brightN, log_data[i].cntL2, log_data[i].cntR2, log_data[i].dev23, log_data[i].zone);
 
                 fprintf(fp, "\n");
 
@@ -1119,6 +1121,8 @@ void intTimer(void)
             log_data[log_no].brightN = logBrightTotal;
             log_data[log_no].cntL2 = logLeftCount2;
             log_data[log_no].cntR2 = logRightCount2;
+            log_data[log_no].dev23 = deviationMedian23;
+            log_data[log_no].zone = zoneKind;
             for (int i = 0; i < 160; i++)
             {
                 log_data[log_no].imageData0[i] = getImage(i, 60);
@@ -1262,7 +1266,7 @@ void intTimer(void)
         // 通常トレース
         led_m(50, 1, 1, 1);
 
-        lineSkipDistance = 285;
+        lineSkipDistance = 320;
 
         crankDistance = 600;
 
@@ -1320,10 +1324,10 @@ void intTimer(void)
                 laneCutMin = LANE_CUT_MIN_RIGHT;
                 laneCutMax = LANE_CUT_MAX_RIGHT;
                 laneMaxMs = LANE_MAX_MS_RIGHT;
-                laneHandleVal = -10.0f;
+                laneHandleVal = -11.0f;
                 laneMotorPowerLeft = 75;
-                laneMotorPowerRight = 65;
-                laneCounterMotorPowerRight = 65; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
+                laneMotorPowerRight = 70;
+                laneCounterMotorPowerRight = 70; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
             }
             else if (lineflag_left)
             {
