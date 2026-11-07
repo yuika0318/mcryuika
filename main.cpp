@@ -1320,10 +1320,10 @@ void intTimer(void)
                 laneCutMin = LANE_CUT_MIN_RIGHT;
                 laneCutMax = LANE_CUT_MAX_RIGHT;
                 laneMaxMs = LANE_MAX_MS_RIGHT;
-                laneHandleVal = -11.0f;
+                laneHandleVal = -10.0f;
                 laneMotorPowerLeft = 75;
-                laneMotorPowerRight = 60;
-                laneCounterMotorPowerRight = 60; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
+                laneMotorPowerRight = 65;
+                laneCounterMotorPowerRight = 65; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
             }
             else if (lineflag_left)
             {
@@ -1392,7 +1392,7 @@ void intTimer(void)
             logSpdRef = (int)(spdRef * 10);
         }
         motor(motorSpeed, motorSpeed);
-        myHandleVal = deviationMedian23 * 0.245;
+        myHandleVal = deviationMedian23 * 0.24;
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= 1120 * 200)
