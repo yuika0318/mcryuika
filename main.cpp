@@ -110,9 +110,9 @@
 // (実車 data0123: 左クランクのクロスが 右だけ映って右ハーフ扱いになった。本物のハーフでは検出の行の画素数は 40 台)
 #define CROSS_NEAR_P52_MIN 26
 #define CROSS_NEAR_P52_N 70
-// 右レーンは 54 の直進を短くして、早く曲がり始める
+// レーンチェンジは 54 の直進を短くして、早く曲がり始める
 #define LANE_TURN_DELAY_RIGHT 20
-#define LANE_TURN_DELAY_LEFT 55
+#define LANE_TURN_DELAY_LEFT 20
 // レーンチェンジの復帰後(56)に線を取り直す設定。2 本の線の真ん中に出ると、通常トレースは中央に近いほうの違う線を取ることがある
 // (実車 data0111: 右レーンのあと左の線へ曲がった)。本物の線は曲がった側の端から中央へ入ってくるので、それを待つ
 #define LANE_LOCK_MIN 30      // 曲がった側でこの画素より外の線を見つけたら、本物の線として追う
@@ -147,11 +147,11 @@
 #define SPD_REF_MIN_ENC 4       // 遅い平均は、停止中・極端に遅いとき(これ未満)は更新しない(停止が多い日に平地の目安が下がり続けないように)
 #define SPD_UP_GAIN 3.0f        // 上り坂: 遅れ 1 につき足す出力(%)
 #define SPD_UP_MAX 12           // 上り坂: 足す出力の上限(%)
-#define SPD_TARGET_ENC 30.0f    // 下り坂: この速さ(エンコーダの実値)に近づける。エンコーダがきちんと読める日は平地で 28〜30 出るので、20 だと平地でブレーキが入り続けた(data0118: 74%)
+#define SPD_TARGET_ENC 26.0f    // 下り坂: この速さ(エンコーダの実値)に近づける。30 だと坂で 33 まで出て揺れが広がり線を外した(data0126)。20 は平地でブレーキが入り続けた(data0118)
 // 平地の速さの目安は、これ倍より速いサンプル(下り坂)ではほとんど更新しない(1/8 の速さ)。下り坂で目安が上がり、ブレーキが働かなくなっていた(data0084: 目安 9→15)
 #define SPD_REF_LEARN_MAX 1.3f
 #define SPD_DOWN_GAIN 5.0f      // 下り坂: 目標を超えた 1 につき下げる出力(%)
-#define SPD_DOWN_MAX 60         // 下り坂: 下げる出力の上限(%)。82 - 60 = 22 まで
+#define SPD_DOWN_MAX 40         // 下り坂: 下げる出力の上限(%)。82 - 40 = 42 まで。エンコーダがよく読める日に平地で下げすぎないよう抑える
 #define SPD_DOWN_DECAY 0.995f   // 下り坂の速さはピークを保持し、1ms ごとにこの倍率で下げる(時定数 約 200ms)。エンコーダは断続的にしか値が出ず、平均だとブレーキが入らなかった(data0108)
 
 //------------------------------------------------------------------//
@@ -1288,7 +1288,7 @@ void intTimer(void)
 
                 laneDir = 1;
                 laneTurnDelay = LANE_TURN_DELAY_RIGHT;
-                laneHandleVal = -11;
+                laneHandleVal = -9;
                 laneMotorPowerLeft = 80;
                 laneMotorPowerRight = 70;
                 laneCounterMotorPowerRight = 70; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
