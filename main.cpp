@@ -109,7 +109,7 @@
 // 左クランクの時間(ms)
 #define CRANK_LEFT_MS 425
 // 右クランクの時間(ms)。入口の速度がほぼ 0 のときは回りが足りなかった(実車 data0030)
-#define CRANK_RIGHT_MS 420
+#define CRANK_RIGHT_MS 400
 // 片側だけの判定でも、行全体の明るい画素数がこれ以上ならクロスとして扱う。本物のハーフは 107 以下(p52 の途中は 104 以下)
 // クロスは 2 フレームに割れて片側ずつ映ることがある(実車 data0143: 左 12・右 29・107 のあと 左 29・右 26・116)
 #define CROSS_N_MIN 108
@@ -1326,10 +1326,10 @@ void intTimer(void)
                 laneCutMin = LANE_CUT_MIN_RIGHT;
                 laneCutMax = LANE_CUT_MAX_RIGHT;
                 laneMaxMs = LANE_MAX_MS_RIGHT;
-                laneHandleVal = -11.0f;
+                laneHandleVal = -12.0f;
                 laneMotorPowerLeft = 75;
-                laneMotorPowerRight = 70;
-                laneCounterMotorPowerRight = 70; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
+                laneMotorPowerRight = 60;
+                laneCounterMotorPowerRight = 60; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
             }
             else if (lineflag_left)
             {
@@ -1341,10 +1341,10 @@ void intTimer(void)
                 laneCutMin = 0;
                 laneCutMax = LANE_CUT_MAX_LEFT;
                 laneMaxMs = LANE_MAX_MS_LEFT;
-                laneHandleVal = 12.0f;
+                laneHandleVal = 13.0f;
                 laneMotorPowerLeft = 60;
-                laneMotorPowerRight = 75;
-                laneCounterMotorPowerRight = 75; // 旋回(55)で実際に使う右モータ(以前は 0 だった)
+                laneMotorPowerRight = 70;
+                laneCounterMotorPowerRight = 70; // 旋回(55)で実際に使う右モータ(以前は 0 だった)
             }
         }
         
@@ -1466,7 +1466,7 @@ void intTimer(void)
             // 右クランクと判断
             cnt1 = 0;
             led_m(100, 0, 1, 1);
-            handle(-22);
+            handle(-23);
             motor(100, -90);
             pattern = 41;
             encoder.clear();
