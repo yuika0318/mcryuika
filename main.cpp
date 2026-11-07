@@ -2062,7 +2062,7 @@ void createLineFlag(int rowNum)
 {
     static int crossDetectCount=0;
     volatile int crosslineWidth = 58; //48 クロスラインの検出に中心から何列のデータを使うか指定(コースの幅より外側のデータを使わないため)
-    volatile int centerWidth = 48;    // 中心線があるかの検出に中心から何列のデータを使うか指定(中心線の幅数)
+    volatile int centerWidth = 54;    // 中心線があるかの検出に中心から何列のデータを使うか指定(中心線の幅数)
 
     if(pattern<=4)centerRowNum = 18;
     else if(pattern == 53 || pattern == 54 || pattern == 55)centerRowNum = 25 + LANE_ROW_DOWN; // 中心線の行も近くにする
