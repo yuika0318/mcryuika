@@ -94,7 +94,7 @@
 // (実車 data0110, 0111, 0138: 84〜85ms で失敗。data0104, 0107, 0108, 0139: 102〜119ms で成功)
 #define LANE_CUT_MIN_RIGHT 0
 // 右レーンは 53 でこの時間(ms)がすぎたら、切れ目を読めなくても曲げ始める。読むのが遅い回は曲がり始めがばらついた(100〜134ms)
-#define LANE_CUT_MAX_RIGHT 115
+#define LANE_CUT_MAX_RIGHT 95
 #define LANE_CUT_MAX_LEFT 1800
 // 右クランクのこの時間(ms)のあいだは、左レーンのハーフが少し欠けていても読む。左レーンは右クランクの約 2 秒後にある
 // (実車 data0011: 左 18・右 0・行全体 82 で見逃した)。この時間の外で緩めると誤検出が増える
@@ -154,9 +154,10 @@
 #define ZONE_LANE_FROM_MS 4700
 #define ZONE_LANE_TO_MS 6700
 #define ZONE_LANE_MOTOR 62
-#define ZONE_CRANK_FROM_MS 3000
+#define ZONE_CRANK_FROM_MS 500
 #define ZONE_CRANK_TO_MS 6200
-#define ZONE_CRANK_MOTOR 66
+#define ZONE_CRANK_MOTOR 68
+#define ZONE_START_MOTOR 68     // 走り始めから最初のイベントまでの出力の上限。下りの場所がイベントから分からないので全部抑える(data0014)
 #define ZONE_SLEW 0.1f           // 1ms に変える出力(%)
 #define SPD_BRAKE_ENC 33         // 下り坂のブレーキ: エンコーダの実値がこれを超えたら強く下げる。35 だとカーブで 34 のまま入らず線を外した(data0161)
 #define SPD_BRAKE_RATE 0.03f     // 超えた 1 につき、1ms に下げる出力(%)
@@ -295,7 +296,7 @@ volatile int msd_handle, msd_l, msd_r;
 volatile int motorSpeed;  // モーター出力指示の変数
 volatile float spdMotor = 74.0f; // Un6�n��(%)
 volatile float zoneMotor = 100.0f; // 場所のブレーキの出力の上限(%)
-volatile int zoneKind = 0;         // 0: なし、1: 右クランクのあと、2: 左レーンのあと
+volatile int zoneKind = 3;         // 0: なし、1: 右クランクのあと、2: 左レーンのあと、3: 走り始め
 volatile float spdFast = SPD_REF_INIT, spdRef = SPD_REF_INIT;      // 坂の速度制御の移動平均(速い平均・遅い平均)
 volatile int logSpdAdj = 0, logSpdFast = 0, logSpdRef = 0; // ログ専用
 // 線の明るさのしきい値の自動調整(createLineFlag)。詳しくは createLineFlag のコメント
@@ -1355,6 +1356,8 @@ void intTimer(void)
                 zoneCap = ZONE_LANE_MOTOR;
             if (zoneKind == 1 && cnt1 >= ZONE_CRANK_FROM_MS && cnt1 < ZONE_CRANK_TO_MS)
                 zoneCap = ZONE_CRANK_MOTOR;
+            if (zoneKind == 3)
+                zoneCap = ZONE_START_MOTOR;
             if (zoneMotor > zoneCap)
                 zoneMotor -= ZONE_SLEW;
             else if (zoneMotor < zoneCap)
