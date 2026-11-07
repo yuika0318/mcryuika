@@ -97,7 +97,7 @@
 #define LANE_GAIN_52 0.25f
 #define LANE_GAIN_53 0.15f
 // 左クランクの時間(ms)
-#define CRANK_LEFT_MS 460
+#define CRANK_LEFT_MS 425
 // 片側だけの判定でも、行全体の明るい画素数がこれ以上ならクロスとして扱う。本物のハーフは 107 以下(p52 の途中は 104 以下)
 // クロスは 2 フレームに割れて片側ずつ映ることがある(実車 data0143: 左 12・右 29・107 のあと 左 29・右 26・116)
 #define CROSS_N_MIN 108
