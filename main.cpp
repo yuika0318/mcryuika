@@ -92,9 +92,9 @@
 #define LANE_MAX_MS_LEFT 175
 // 右レーンは 53 で最低これだけ待ってから曲げ始める(ms)。切れ目を早く読むと曲げ始めが早すぎ、左の線を取った
 // (実車 data0110, 0111, 0138: 84〜85ms で失敗。data0104, 0107, 0108, 0139: 102〜119ms で成功)
-#define LANE_CUT_MIN_RIGHT 80
+#define LANE_CUT_MIN_RIGHT 70
 // 右レーンは 53 でこの時間(ms)がすぎたら、切れ目を読めなくても曲げ始める。読むのが遅い回は曲がり始めがばらついた(100〜134ms)
-#define LANE_CUT_MAX_RIGHT 85
+#define LANE_CUT_MAX_RIGHT 75
 #define LANE_CUT_MAX_LEFT 70
 // 右レーンのハンドルの補正。曲げ始めの直前に線が右へ動いていると車は左を向いていて足りず(18〜22)、線がすでに左にあると曲げすぎる(-4〜-8)
 // 右レーン 31 回の集計より。固定の値ではどちらかが失敗するので、走りごとに補正する
@@ -176,9 +176,11 @@
 #define SPD_RATE 0.01f           // 目標との差 1 につき、1ms に変える出力(%)
 #define SPD_MOTOR_MIN 50         // 出力の下限(%)
 // 上り坂の加速。速さが平地の目安のこの倍率より遅いと、遅れた分だけ出力を足す。場所のブレーキの上限より優先する
-#define SPD_UP_RATIO 0.55f
+#define SPD_UP_RATIO 0.45f
 #define SPD_UP_GAIN 5.0f
 #define SPD_UP_MAX 16
+#define SPD_UP_HANDLE_MAX 4      // 舵がこれ以下(ほぼ直線)のときだけ足す。カーブで足すと曲がり切れず線を外した(実車 data0045: 出力 88)
+#define SPD_UP_MOTOR_MAX 84      // 足したあとの出力の上限(%)
 // 場所のブレーキ。エンコーダは下り坂でも 16〜17 で頭打ちになる走りがある(data0007)ので、イベントからの時間で出力を抑える
 // 下りは左レーン復帰の 5〜6.5 秒後、落ちたカーブは右クランクの 5〜5.5 秒後(data0120〜0164 で 35 以上を読んだ場所)
 #define ZONE_LANE_FROM_MS 4700
@@ -1420,12 +1422,14 @@ void intTimer(void)
             }
             motorSpeed = (int)((spdMotor < zoneMotor) ? spdMotor : zoneMotor);
             float upTh = spdRef * SPD_UP_RATIO;
-            if (spdFast < upTh && abs(msd_handle) <= SPD_REF_HANDLE_MAX)
+            if (spdFast < upTh && abs(msd_handle) <= SPD_UP_HANDLE_MAX)
             {
                 int upAdj = (int)((upTh - spdFast) * SPD_UP_GAIN);
                 if (upAdj > SPD_UP_MAX)
                     upAdj = SPD_UP_MAX;
                 motorSpeed += upAdj;
+                if (motorSpeed > SPD_UP_MOTOR_MAX)
+                    motorSpeed = SPD_UP_MOTOR_MAX;
             }
             logSpdAdj = motorSpeed - motorAcsel;
             logSpdFast = (int)(spdFast * 10);
