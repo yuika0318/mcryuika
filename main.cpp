@@ -92,7 +92,7 @@
 #define LANE_MAX_MS_LEFT 190
 // 右レーンは 53 で最低これだけ待ってから曲げ始める(ms)。切れ目を早く読むと曲げ始めが早すぎ、左の線を取った
 // (実車 data0110, 0111, 0138: 84〜85ms で失敗。data0104, 0107, 0108, 0139: 102〜119ms で成功)
-#define LANE_CUT_MIN_RIGHT 100
+#define LANE_CUT_MIN_RIGHT 90
 // レーンチェンジ(52・53)の舵のゲイン。手前の行(近く)を見ているので、通常より下げる
 #define LANE_GAIN_52 0.25f
 #define LANE_GAIN_53 0.15f
@@ -1277,7 +1277,7 @@ void intTimer(void)
 
                 laneCutMin = LANE_CUT_MIN_RIGHT;
                 laneMaxMs = LANE_MAX_MS_RIGHT;
-                laneHandleVal = -11.0f;
+                laneHandleVal = -12.0f;
                 laneMotorPowerLeft = 75;
                 laneMotorPowerRight = 60;
                 laneCounterMotorPowerRight = 60; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
