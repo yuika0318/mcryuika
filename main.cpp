@@ -1467,36 +1467,21 @@ void intTimer(void)
             cnt1=0;
             break;
         }
+        // 切れ目を読んだら、直進(54)を挟まず、そのまま曲げる(55)
         if (!lineflag_center && cnt1 >= laneCutMin)
         {
 
-            pattern = 54;
-            led_m(100, 1, 1, 0);
+            pattern = 55;
+            led_m(100, 1, 0, 0);
 
             cnt1 = 0;
+            laneLost = false;
             break;
         }
         motor(60, 60);
         myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * LANE_GAIN_53; // 偏差の行も近くにする。近くを見ているのでゲインを下げた(先輩のアドバイス。元 0.2)
         handle(myHandleVal);
         
-        break;
-
-    case 54:
-
-        // レーンチェンジ終了のチェック
-        handle(0);
-
-        motor(laneStraightMotorPower, laneStraightMotorPower);
-       //while(1) motor(0, 0);
-        if (cnt1 >= 40)
-        {
-
-            pattern = 55;
-            led_m(100, 1, 0, 0);
-            cnt1 = 0;
-            laneLost = false;
-        }
         break;
 
     case 55:
