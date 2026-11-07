@@ -132,13 +132,12 @@
 #define SPD_REF_INIT 8.0f       // 遅い平均の初期値(走り出しの目安)
 #define SPD_REF_HANDLE_MAX 8    // 遅い平均を更新する・上り坂の加速をするのは、舵がこれ以下(ほぼ直線)のときだけ
 #define SPD_REF_MIN_ENC 4       // 遅い平均は、停止中・極端に遅いとき(これ未満)は更新しない(停止が多い日に平地の目安が下がり続けないように)
-#define SPD_TARGET_ENC 30.0f    // 通常トレースの速さの目標(エンコーダの実値)。この速さになるように出力を上げ下げする
+#define SPD_TARGET_ENC 13.0f    // 通常トレースの速さの目標(ピーク保持したエンコーダの値)。前の電池の安定した走りの平均 12〜14(data0107, 0134, 0139)
 // 平地の速さの目安は、これ倍より速いサンプル(下り坂)ではほとんど更新しない(1/8 の速さ)。下り坂で目安が上がり、ブレーキが働かなくなっていた(data0084: 目安 9→15)
 #define SPD_REF_LEARN_MAX 1.3f
-#define SPD_GAIN 2.5f           // 目標との差 1 につき変える出力(%)
-#define SPD_MOTOR_MIN 50         // 出力の下限(%)
+#define SPD_RATE 0.002f          // 目標との差 1 につき、1ms に変える出力(%)。遅ければ上げ続け、速ければ下げ続けるので、電池が変わっても目標の速さに落ち着く
+#define SPD_MOTOR_MIN 60         // 出力の下限(%)
 #define SPD_MOTOR_MAX 86         // 出力の上限(%)。エンコーダが読めない間に上がりすぎないようにする
-#define SPD_SLEW 0.1f            // 出力を 1ms に変える上限(%)。急に変えると舵が揺れた(data0127, 0128)
 #define SPD_DOWN_DECAY 0.995f   // 下り坂の速さはピークを保持し、1ms ごとにこの倍率で下げる(時定数 約 200ms)。エンコーダは断続的にしか値が出ず、平均だとブレーキが入らなかった(data0108)
 
 //------------------------------------------------------------------//
@@ -1292,8 +1291,8 @@ void intTimer(void)
             }
         }
         
-        motorAcsel = 74;  // 目標の速さのときの出力。新しい電池の値(data0141)
-        // 速さの制御。エンコーダの実値が SPD_TARGET_ENC になるように出力を変える。
+        motorAcsel = 74;  // ログの基準の出力
+        // 速さの制御。目標より遅ければ出力を上げ、速ければ下げる。
         // エンコーダは走っていても 0 を読むことがあるので、ピーク保持した spdDown を今の速さとして使う
         {
             float encNow = (float)encoder.getCnt();
@@ -1304,17 +1303,11 @@ void intTimer(void)
                 float refAlpha = (encNow <= spdRef * SPD_REF_LEARN_MAX) ? SPD_REF_ALPHA : SPD_REF_ALPHA / 8.0f;
                 spdRef += (encNow - spdRef) * refAlpha;
             }
-            float want = motorAcsel + (SPD_TARGET_ENC - spdDown) * SPD_GAIN;
-            if (want < SPD_MOTOR_MIN)
-                want = SPD_MOTOR_MIN;
-            if (want > SPD_MOTOR_MAX)
-                want = SPD_MOTOR_MAX;
-            float step = want - spdMotor;
-            if (step > SPD_SLEW)
-                step = SPD_SLEW;
-            if (step < -SPD_SLEW)
-                step = -SPD_SLEW;
-            spdMotor += step;
+            spdMotor += (SPD_TARGET_ENC - spdDown) * SPD_RATE;
+            if (spdMotor < SPD_MOTOR_MIN)
+                spdMotor = SPD_MOTOR_MIN;
+            if (spdMotor > SPD_MOTOR_MAX)
+                spdMotor = SPD_MOTOR_MAX;
             motorSpeed = (int)spdMotor;
             logSpdAdj = motorSpeed - motorAcsel;
             logSpdFast = (int)(spdFast * 10);
