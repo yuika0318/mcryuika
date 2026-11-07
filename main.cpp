@@ -85,10 +85,10 @@
 #define HALF_N_MIN 85
 // レーンチェンジ(53〜55)で検出の行・中心線の行・偏差の行を手前に下げる行数
 #define LANE_ROW_DOWN 3 // 12→6→3 と減らして、遠く(27 行目付近)を見る。センターラインの切れ目に早く気づき、曲がり始めが早くなる
-// レーンチェンジの旋回(55)で、センターラインが見えても復帰してよくなる最短時間(ms)
-#define LANE_MIN_MS 180 // ハンドルのキープ時間。これだけ旋回してから、センターラインが見えたら復帰する
-// センターラインが見えなかったときの最長の旋回時間(ms)。キープ時間(180ms)より長くする必要がある
-#define LANE_MAX_MS 240
+// レーンチェンジの旋回(55)の時間(ms)。「舵 × 時間」で車の向きが決まる。線が見えるまで曲げると、曲げ始めを早めた分だけ長く曲がり、
+// 線を通り越して隣の線を取った(実車 data0129〜0131: 旋回 250ms。成功していたときは 218〜234ms)ので、時間だけで終える
+#define LANE_TURN_MS_RIGHT 190
+#define LANE_TURN_MS_LEFT 205
 // レーンチェンジ(52・53)の舵のゲイン。手前の行(近く)を見ているので、通常より下げる
 #define LANE_GAIN_52 0.25f
 #define LANE_GAIN_53 0.15f
@@ -315,6 +315,7 @@ volatile bool lineflag_cross = false;
 volatile signed int allDeviation[IMAGE_HEIGHT];
 volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う、23 行目の偏差の直近 3 フレームの中央値
 volatile int laneTurnDelay = LANE_TURN_DELAY_LEFT; // 54 の直進の時間(ms)
+volatile int laneTurnMs = LANE_TURN_MS_LEFT;       // 55 の旋回の時間(ms)
 volatile int laneLineX = LANE_LINE_NONE; // 56 で選んだ線の位置(画像の中心から。右が正)
 volatile int laneDir = 0;                // レーンチェンジの向き(右 1、左 -1)
 volatile bool laneLineLocked = false;    // 56 で曲がった側の線を見つけたら true
@@ -344,7 +345,6 @@ volatile int laneHandleVal;
 
 volatile int laneCounterMotorPowerLeft;
 volatile int laneCounterMotorPowerRight;
-volatile bool laneLost = false; // レーンチェンジ中、手前の行のセンターラインがいったん切れたか
 volatile int laneCounterHandleVal;
 
 volatile int laneStraightMotorPower;
@@ -1288,7 +1288,8 @@ void intTimer(void)
 
                 laneDir = 1;
                 laneTurnDelay = LANE_TURN_DELAY_RIGHT;
-                laneHandleVal = -9;
+                laneTurnMs = LANE_TURN_MS_RIGHT;
+                laneHandleVal = -11;
                 laneMotorPowerLeft = 75;
                 laneMotorPowerRight = 70;
                 laneCounterMotorPowerRight = 70; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
@@ -1302,6 +1303,7 @@ void intTimer(void)
 
                 laneDir = -1;
                 laneTurnDelay = LANE_TURN_DELAY_LEFT;
+                laneTurnMs = LANE_TURN_MS_LEFT;
                 laneHandleVal = 11;
                 laneMotorPowerLeft = 60;
                 laneMotorPowerRight = 70;
@@ -1540,7 +1542,6 @@ void intTimer(void)
             pattern = 55;
             led_m(100, 1, 0, 0);
             cnt1 = 0;
-            laneLost = false;
         }
         break;
 
@@ -1548,14 +1549,7 @@ void intTimer(void)
 
         handle(laneHandleVal);
         motor(laneMotorPowerLeft, laneCounterMotorPowerRight);
-        // 曲げて進むと、切れていた(手前の行の)センターラインが、新しい位置で見えてくる。
-        // いったん切れたあとにセンターラインが見えたら、通常トレースへ復帰する(最短 LANE_MIN_MS)。
-        // 見えなかったときのために、従来の laneDistance(ms)を最長とする
-        if (!lineflag_center)
-        {
-            laneLost = true;
-        }
-        if (cnt1 > LANE_MAX_MS || (laneLost && lineflag_center && cnt1 >= LANE_MIN_MS))
+        if (cnt1 >= laneTurnMs)
         {
            // while(1) motor(0, 0);
             pattern = 56;
