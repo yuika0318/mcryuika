@@ -94,8 +94,8 @@
 // (実車 data0110, 0111, 0138: 84〜85ms で失敗。data0104, 0107, 0108, 0139: 102〜119ms で成功)
 #define LANE_CUT_MIN_RIGHT 0
 // 右レーンは 53 でこの時間(ms)がすぎたら、切れ目を読めなくても曲げ始める。読むのが遅い回は曲がり始めがばらついた(100〜134ms)
-#define LANE_CUT_MAX_RIGHT 95
-#define LANE_CUT_MAX_LEFT 1800
+#define LANE_CUT_MAX_RIGHT 85
+#define LANE_CUT_MAX_LEFT 85
 // 右クランクのこの時間(ms)のあいだは、左レーンのハーフが少し欠けていても読む。左レーンは右クランクの約 2 秒後にある
 // (実車 data0011: 左 18・右 0・行全体 82 で見逃した)。この時間の外で緩めると誤検出が増える
 #define HALF_LEFT_FROM_MS 1500
@@ -129,6 +129,12 @@
 #define CRANK_LINE_MIN 26
 // 23 でクランクの線が見つからないときに通常トレースへ戻す時間(ms)。本物は最長 384ms。エンコーダは当てにしない
 #define CRANK_SEARCH_MAX_MS 800
+// 23 で左クランクの線が欠けて映ったときの候補。右クランクも 1 フレーム前に同じ形で映るので、この時間待って右が出なければ左とする
+// (実車 data0019: 左 22・右 0・行全体 84 で見逃し、83ms 遅れて曲がらなかった。data0089 などは次のフレームが右クランク)
+#define CRANK_CAND_N_MIN 75
+#define CRANK_CAND_L_MIN 18
+#define CRANK_CAND_R_MAX 8
+#define CRANK_CAND_WAIT_MS 20
 // 線の明るさの平均の下限(これ以下には下げない)
 #define TH_MAX_MIN 215
 #define TH_RATIO 0.80f      // しきい値 = 地面 + (線 - 地面) * この値。下げるほど検出されやすい(元は最大輝度の 0.938 倍)
@@ -332,6 +338,7 @@ volatile signed int allDeviation[IMAGE_HEIGHT];
 volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う、23 行目の偏差の直近 3 フレームの中央値
 volatile bool laneLost = false; // レーンチェンジ中、手前の行のセンターラインがいったん切れたら true
 volatile int laneCutMin = 0; // 53 で曲げ始めるまでの最低の待ち時間(ms)
+volatile int crankCandTime = -1; // 23 で左クランクの候補を見つけた時刻(cnt1)。-1 はなし
 volatile int laneCutMax = LANE_CUT_MAX_LEFT; // 53 で曲げ始めるまでの最長の待ち時間(ms)
 volatile int laneMaxMs = LANE_MAX_MS_LEFT; // 55 の旋回の最長の時間(ms)
 
@@ -1406,6 +1413,7 @@ void intTimer(void)
             lineflag_right=0;
             motor(60, 60);
             pattern = 23;
+            crankCandTime = -1;
             cnt1 = 0;
             encoder.clear();
         }
@@ -1414,7 +1422,12 @@ void intTimer(void)
     case 23:
         // クロスライン後のトレース、クランク検出
 
-        if (lineflag_left || (logLeftCount >= CRANK_LINE_MIN && !lineflag_right))
+        if (crankCandTime < 0 && logBrightTotal >= CRANK_CAND_N_MIN && logLeftCount >= CRANK_CAND_L_MIN && logRightCount <= CRANK_CAND_R_MAX)
+        {
+            crankCandTime = cnt1;
+        }
+        if (lineflag_left || (logLeftCount >= CRANK_LINE_MIN && !lineflag_right) ||
+            (crankCandTime >= 0 && cnt1 - crankCandTime >= CRANK_CAND_WAIT_MS && !lineflag_right && logRightCount < CRANK_LINE_MIN))
         {
             // while (1) {
             //     motor(0, 0);
