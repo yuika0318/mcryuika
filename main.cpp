@@ -89,6 +89,9 @@
 #define LANE_MIN_MS 180 // ハンドルのキープ時間。これだけ旋回してから、センターラインが見えたら復帰する
 // センターラインが見えなかったときの最長の旋回時間(ms)。キープ時間(180ms)より長くする必要がある
 #define LANE_MAX_MS 300
+// 右レーンは 53 で最低これだけ待ってから曲げ始める(ms)。切れ目を早く読むと曲げ始めが早すぎ、左の線を取った
+// (実車 data0110, 0111, 0138: 84〜85ms で失敗。data0104, 0107, 0108, 0139: 102〜119ms で成功)
+#define LANE_CUT_MIN_RIGHT 100
 // レーンチェンジ(52・53)の舵のゲイン。手前の行(近く)を見ているので、通常より下げる
 #define LANE_GAIN_52 0.25f
 #define LANE_GAIN_53 0.15f
@@ -300,6 +303,7 @@ volatile bool lineflag_cross = false;
 volatile signed int allDeviation[IMAGE_HEIGHT];
 volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う、23 行目の偏差の直近 3 フレームの中央値
 volatile bool laneLost = false; // レーンチェンジ中、手前の行のセンターラインがいったん切れたら true
+volatile int laneCutMin = 0; // 53 で曲げ始めるまでの最低の待ち時間(ms)
 
 volatile signed int leftDeviation[IMAGE_WIDTH];
 volatile signed int rightDeviation[IMAGE_WIDTH];
@@ -1267,6 +1271,7 @@ void intTimer(void)
                 laneStraightMotorPower = 80;
                 laneDistance = 125;
 
+                laneCutMin = LANE_CUT_MIN_RIGHT;
                 laneHandleVal = -9;
                 laneMotorPowerLeft = 75;
                 laneMotorPowerRight = 70;
@@ -1279,7 +1284,8 @@ void intTimer(void)
                 laneStraightMotorPower = 80;
                 laneDistance = 140;
 
-                laneHandleVal = 11;
+                laneCutMin = 0;
+                laneHandleVal = 13;
                 laneMotorPowerLeft = 60;
                 laneMotorPowerRight = 70;
                 laneCounterMotorPowerRight = 70; // 旋回(55)で実際に使う右モータ(以前は 0 だった)
@@ -1489,7 +1495,7 @@ void intTimer(void)
             cnt1=0;
             break;
         }
-        if (!lineflag_center)
+        if (!lineflag_center && cnt1 >= laneCutMin)
         {
 
             pattern = 54;
