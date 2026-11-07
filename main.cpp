@@ -138,7 +138,9 @@
 // 平地の速さの目安は、これ倍より速いサンプル(下り坂)ではほとんど更新しない(1/8 の速さ)。下り坂で目安が上がり、ブレーキが働かなくなっていた(data0084: 目安 9→15)
 #define SPD_REF_LEARN_MAX 1.3f
 #define SPD_RATE 0.01f           // 目標との差 1 につき、1ms に変える出力(%)
-#define SPD_MOTOR_MIN 60         // 出力の下限(%)
+#define SPD_MOTOR_MIN 50         // 出力の下限(%)
+#define SPD_BRAKE_ENC 35         // 下り坂のブレーキ: エンコーダの実値がこれを超えたら強く下げる。平地は 28〜34、下り坂は 39〜41(data0156, 0158)
+#define SPD_BRAKE_RATE 0.03f     // 超えた 1 につき、1ms に下げる出力(%)
 #define SPD_MOTOR_MAX 81         // 出力の上限(%)。86 だと速すぎてカーブで線を外した(data0145)
 
 //------------------------------------------------------------------//
@@ -1274,7 +1276,7 @@ void intTimer(void)
 
                 laneCutMin = LANE_CUT_MIN_RIGHT;
                 laneMaxMs = LANE_MAX_MS_RIGHT;
-                laneHandleVal = -11;
+                laneHandleVal = -12;
                 laneMotorPowerLeft = 82;
                 laneMotorPowerRight = 65;
                 laneCounterMotorPowerRight = 65; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
@@ -1309,6 +1311,10 @@ void intTimer(void)
             if (encNow >= SPD_VALID_ENC)
             {
                 spdMotor += (SPD_TARGET_ENC - encNow) * SPD_RATE;
+            }
+            if (encNow > SPD_BRAKE_ENC)
+            {
+                spdMotor -= (encNow - SPD_BRAKE_ENC) * SPD_BRAKE_RATE;
             }
             if (spdMotor < SPD_MOTOR_MIN)
                 spdMotor = SPD_MOTOR_MIN;
