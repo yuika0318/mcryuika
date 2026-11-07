@@ -107,18 +107,9 @@
 // (実車 data0092: 右クランクのクロスが 左 29・右 17 に欠けて左レーンチェンジに化けたが、手前の行は左右とも 29 だった)
 // クロスのフレームが画素数 0 に欠けることがある(実車 data0108: 次のフレームの手前の行が 左 29・右 23)。26 では拾えなかったので 22 にした
 #define CROSS_NEAR_MIN 22
-// レーンチェンジの復帰後(56)に線を取り直す設定。2 本の線の真ん中に出ると、通常トレースは中央に近いほうの違う線を取ることがある
-// (実車 data0111: 右レーンのあと左の線へ曲がった)。本物の線は曲がった側の端から中央へ入ってくるので、それを待つ
-#define LANE_LOCK_MIN 30      // 曲がった側でこの画素より外の線を見つけたら、本物の線として追う
-#define LANE_CAPTURE_MAX 20   // 追っている線がこの画素より内側に来たら、通常トレースへ戻す
-#define LANE_TARGET_X 30      // 線が 2 本映ったら、曲がった側のこの位置に近いほうを選ぶ
-#define LANE_CAPTURE_GAIN 0.12f
-#define LANE_CAPTURE_MS 600   // 線が取れないときに通常トレースへ戻す時間(ms)
-#define LANE_CAPTURE_MOTOR 70
-#define LANE_BAND_MIN 8       // 線とみなす明るい帯の幅(画素)
-#define LANE_BAND_MAX 70
-#define LANE_LINE_NONE 999
-#define LANE_CAPTURE_ROW 60   // 線を探す行。ログの生画像と同じ行で、しきい値の値はこの行の実測で決めた
+// 通常トレースの舵の微分のゲインと上限。P だけだと 1 秒に 2〜3 回の揺れが続く(実車 data0108)ので、偏差の変化で先に戻す
+#define TRACE_D_GAIN 0.5f
+#define TRACE_D_MAX 6
 // クロスのあと(23)のクランクの線は、片側の画素数がこれ以上あれば検出する。普通の判定は 28 以上で、1 画素足りないと見逃す
 // (実車 data0107: 左クランクの線が 27 で見逃され、83ms 遅れて曲がり始めてコースの奥へ入った)
 #define CRANK_LINE_MIN 26
@@ -308,9 +299,7 @@ volatile bool lineflag_cross = false;
 
 volatile signed int allDeviation[IMAGE_HEIGHT];
 volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う、23 行目の偏差の直近 3 フレームの中央値
-volatile int laneLineX = LANE_LINE_NONE; // 56 で選んだ線の位置(画像の中心から。右が正)
-volatile int laneDir = 0;                // レーンチェンジの向き(右 1、左 -1)
-volatile bool laneLineLocked = false;    // 56 で曲がった側の線を見つけたら true
+volatile signed int deviationDelta23 = 0;  // 上の中央値の 1 フレームの変化(舵の微分に使う)
 
 volatile signed int leftDeviation[IMAGE_WIDTH];
 volatile signed int rightDeviation[IMAGE_WIDTH];
@@ -1280,7 +1269,6 @@ void intTimer(void)
                 laneStraightMotorPower = 80;
                 laneDistance = 125;
 
-                laneDir = 1;
                 laneHandleVal = -9;
                 laneMotorPowerLeft = 80;
                 laneMotorPowerRight = 70;
@@ -1293,7 +1281,6 @@ void intTimer(void)
                 laneStraightMotorPower = 80;
                 laneDistance = 140;
 
-                laneDir = -1;
                 laneHandleVal = 11;
                 laneMotorPowerLeft = 60;
                 laneMotorPowerRight = 70;
@@ -1355,7 +1342,14 @@ void intTimer(void)
             logSpdRef = (int)(spdRef * 10);
         }
         motor(motorSpeed, motorSpeed);
-        myHandleVal = deviationMedian23 * 0.25;
+        {
+            float dTerm = deviationDelta23 * TRACE_D_GAIN;
+            if (dTerm > TRACE_D_MAX)
+                dTerm = TRACE_D_MAX;
+            if (dTerm < -TRACE_D_MAX)
+                dTerm = -TRACE_D_MAX;
+            myHandleVal = deviationMedian23 * 0.28 + dTerm;
+        }
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= 1120 * 200)
@@ -1550,41 +1544,8 @@ void intTimer(void)
         if (cnt1 > LANE_MAX_MS || (laneLost && lineflag_center && cnt1 >= LANE_MIN_MS))
         {
            // while(1) motor(0, 0);
-            pattern = 56;
-            laneLineLocked = false;
-            laneLineX = LANE_LINE_NONE;
-            led_m(100, 0, 0, 0);
-            cnt1 = 0;
-        }
-        break;
-
-    case 56:
-        // レーンチェンジの復帰後、曲がった側の線を中央まで取り込む。中央付近に先に映る線は違う線なので追わない
-        motor(LANE_CAPTURE_MOTOR, LANE_CAPTURE_MOTOR);
-        {
-            int lineX = laneLineX;
-            if (lineX != LANE_LINE_NONE && lineX * laneDir >= LANE_LOCK_MIN)
-            {
-                laneLineLocked = true;
-            }
-            if (laneLineLocked && lineX != LANE_LINE_NONE)
-            {
-                handle((int)(-lineX * LANE_CAPTURE_GAIN));
-                if (abs(lineX) <= LANE_CAPTURE_MAX)
-                {
-                    pattern = 11;
-                    cnt1 = 0;
-                    break;
-                }
-            }
-            else
-            {
-                handle(0);
-            }
-        }
-        if (cnt1 >= LANE_CAPTURE_MS)
-        {
             pattern = 11;
+            led_m(100, 0, 0, 0);
             cnt1 = 0;
         }
         break;
@@ -2263,38 +2224,6 @@ void createLineFlag(int rowNum)
     }
     // lineflag_left = leftCount > crossCountThreshold / 2;
     // lineflag_right = rightCount > crossCountThreshold / 2;
-    // 56 では、明るい帯のうち曲がった側の目標に一番近いものを選ぶ
-    if (pattern == 56)
-    {
-        int best = LANE_LINE_NONE;
-        int x = 0;
-        while (x < IMAGE_WIDTH)
-        {
-            if (getImage(x, LANE_CAPTURE_ROW) > brightnessThreshold)
-            {
-                int start = x;
-                while (x < IMAGE_WIDTH && getImage(x, LANE_CAPTURE_ROW) > brightnessThreshold)
-                {
-                    x++;
-                }
-                int width = x - start;
-                if (width >= LANE_BAND_MIN && width <= LANE_BAND_MAX)
-                {
-                    int center = (start + x) / 2 - IMAGE_CENTER;
-                    int target = laneDir * LANE_TARGET_X;
-                    if (best == LANE_LINE_NONE || abs(center - target) < abs(best - target))
-                    {
-                        best = center;
-                    }
-                }
-            }
-            else
-            {
-                x++;
-            }
-        }
-        laneLineX = best;
-    }
     logLeftCount = leftCount; // ログ用
     logRightCount = rightCount;
     {
@@ -2738,6 +2667,7 @@ void edgeTracerArrey(void)//偏差(allDivisionを作成する関数
         int lo = (a < b) ? a : b;
         int hi = (a < b) ? b : a;
         int median = (c < lo) ? lo : ((c > hi) ? hi : c);
+        deviationDelta23 = median - deviationMedian23;
         deviationMedian23 = median;
     }
 
