@@ -192,6 +192,7 @@ void led_out(int led);
 unsigned char pushsw_get(void);
 void motor(int accele_l, int accele_r);
 void handle(int angle);
+void handleFine(float angle);
 unsigned char dipsw_get(void);
 unsigned char shikiichi_henkan(int gyou, int s, int sa);
 char getImage(int ix, int iy);
@@ -329,7 +330,7 @@ volatile int crankHandleVal;
 
 volatile int laneMotorPowerLeft;
 volatile int laneMotorPowerRight;
-volatile int laneHandleVal;
+volatile float laneHandleVal;
 
 volatile int laneCounterMotorPowerLeft;
 volatile int laneCounterMotorPowerRight;
@@ -1276,7 +1277,7 @@ void intTimer(void)
 
                 laneCutMin = LANE_CUT_MIN_RIGHT;
                 laneMaxMs = LANE_MAX_MS_RIGHT;
-                laneHandleVal = -12;
+                laneHandleVal = -11.5f;
                 laneMotorPowerLeft = 82;
                 laneMotorPowerRight = 65;
                 laneCounterMotorPowerRight = 65; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
@@ -1290,7 +1291,7 @@ void intTimer(void)
 
                 laneCutMin = 0;
                 laneMaxMs = LANE_MAX_MS_LEFT;
-                laneHandleVal = 13;
+                laneHandleVal = 13.0f;
                 laneMotorPowerLeft = 60;
                 laneMotorPowerRight = 75;
                 laneCounterMotorPowerRight = 75; // 旋回(55)で実際に使う右モータ(以前は 0 だった)
@@ -1494,7 +1495,7 @@ void intTimer(void)
 
     case 55:
 
-        handle(laneHandleVal);
+        handleFine(laneHandleVal);
         motor(laneMotorPowerLeft, laneCounterMotorPowerRight);
         // 曲げて進むと、切れていた(手前の行の)センターラインが、新しい位置で見えてくる。
         // いったん切れたあとにセンターラインが見えたら、通常トレースへ復帰する(最短 LANE_MIN_MS)
@@ -1671,6 +1672,13 @@ void handle(int angle)
     msd_handle = -angle;
     // When the servo move from left to right in reverse, replace "-" with "+"
     MTU2TGRD_0 = SERVO_CENTER - angle * HANDLE_STEP;
+}
+
+// 小数の角度を指定できる handle。ログの舵は整数になる
+void handleFine(float angle)
+{
+    msd_handle = -(int)angle;
+    MTU2TGRD_0 = SERVO_CENTER - (int)(angle * HANDLE_STEP);
 }
 
 ///*****************************************************************
