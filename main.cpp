@@ -92,7 +92,7 @@
 #define LANE_MAX_MS_LEFT 175
 // 右レーンは 53 で最低これだけ待ってから曲げ始める(ms)。切れ目を早く読むと曲げ始めが早すぎ、左の線を取った
 // (実車 data0110, 0111, 0138: 84〜85ms で失敗。data0104, 0107, 0108, 0139: 102〜119ms で成功)
-#define LANE_CUT_MIN_RIGHT 0
+#define LANE_CUT_MIN_RIGHT 80
 // 右レーンは 53 でこの時間(ms)がすぎたら、切れ目を読めなくても曲げ始める。読むのが遅い回は曲がり始めがばらついた(100〜134ms)
 #define LANE_CUT_MAX_RIGHT 85
 #define LANE_CUT_MAX_LEFT 70
@@ -174,8 +174,8 @@
 #define SPD_MOTOR_MIN 50         // 出力の下限(%)
 // 上り坂の加速。速さが平地の目安のこの倍率より遅いと、遅れた分だけ出力を足す。場所のブレーキの上限より優先する
 #define SPD_UP_RATIO 0.3f
-#define SPD_UP_GAIN 3.0f
-#define SPD_UP_MAX 12
+#define SPD_UP_GAIN 5.0f
+#define SPD_UP_MAX 16
 // 場所のブレーキ。エンコーダは下り坂でも 16〜17 で頭打ちになる走りがある(data0007)ので、イベントからの時間で出力を抑える
 // 下りは左レーン復帰の 5〜6.5 秒後、落ちたカーブは右クランクの 5〜5.5 秒後(data0120〜0164 で 35 以上を読んだ場所)
 #define ZONE_LANE_FROM_MS 4700
