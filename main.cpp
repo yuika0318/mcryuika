@@ -156,8 +156,11 @@
 #define ZONE_LANE_MOTOR 62
 #define ZONE_CRANK_FROM_MS 500
 #define ZONE_CRANK_TO_MS 6200
-#define ZONE_CRANK_MOTOR 68
-#define ZONE_START_MOTOR 68     // 走り始めから最初のイベントまでの出力の上限。下りの場所がイベントから分からないので全部抑える(data0014)
+#define ZONE_CRANK_MOTOR 72
+// レーンチェンジ復帰の直後は線を取り直す間だけ遅くする。出力 80 のままだと舵が振れた(data0016)
+#define ZONE_RECOVER_MS 1500
+#define ZONE_RECOVER_MOTOR 70
+#define ZONE_START_MOTOR 72     // 走り始めから最初のイベントまでの出力の上限。下りの場所がイベントから分からないので全部抑える(data0014)
 #define ZONE_SLEW 0.1f           // 1ms に変える出力(%)
 #define SPD_BRAKE_ENC 33         // 下り坂のブレーキ: エンコーダの実値がこれを超えたら強く下げる。35 だとカーブで 34 のまま入らず線を外した(data0161)
 #define SPD_BRAKE_RATE 0.03f     // 超えた 1 につき、1ms に下げる出力(%)
@@ -294,9 +297,9 @@ volatile int msd_handle, msd_l, msd_r;
 // ここから自作のグローバル変数を追加
 //------------------------------------------------------------------//
 volatile int motorSpeed;  // モーター出力指示の変数
-volatile float spdMotor = 74.0f; // Un6�n��(%)
+volatile float spdMotor = 74.0f; // 速さの制御の出力(%)
 volatile float zoneMotor = 100.0f; // 場所のブレーキの出力の上限(%)
-volatile int zoneKind = 3;         // 0: なし、1: 右クランクのあと、2: 左レーンのあと、3: 走り始め
+volatile int zoneKind = 3;         // 0: なし、1: 右クランクのあと、2: 左レーンのあと、3: 走り始め、4: 右レーンのあと
 volatile float spdFast = SPD_REF_INIT, spdRef = SPD_REF_INIT;      // 坂の速度制御の移動平均(速い平均・遅い平均)
 volatile int logSpdAdj = 0, logSpdFast = 0, logSpdRef = 0; // ログ専用
 // 線の明るさのしきい値の自動調整(createLineFlag)。詳しくは createLineFlag のコメント
@@ -1306,7 +1309,7 @@ void intTimer(void)
                 laneCutMin = LANE_CUT_MIN_RIGHT;
                 laneCutMax = LANE_CUT_MAX_RIGHT;
                 laneMaxMs = LANE_MAX_MS_RIGHT;
-                laneHandleVal = -12.0f;
+                laneHandleVal = -11.0f;
                 laneMotorPowerLeft = 75;
                 laneMotorPowerRight = 60;
                 laneCounterMotorPowerRight = 60; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
@@ -1358,6 +1361,8 @@ void intTimer(void)
                 zoneCap = ZONE_CRANK_MOTOR;
             if (zoneKind == 3)
                 zoneCap = ZONE_START_MOTOR;
+            if ((zoneKind == 2 || zoneKind == 4) && cnt1 < ZONE_RECOVER_MS)
+                zoneCap = ZONE_RECOVER_MOTOR;
             if (zoneMotor > zoneCap)
                 zoneMotor -= ZONE_SLEW;
             else if (zoneMotor < zoneCap)
@@ -1551,7 +1556,8 @@ void intTimer(void)
         {
            // while(1) motor(0, 0);
             pattern = 11;
-            zoneKind = (laneHandleVal > 0) ? 2 : 0;
+            zoneKind = (laneHandleVal > 0) ? 2 : 4;
+            zoneMotor = ZONE_RECOVER_MOTOR;
             led_m(100, 0, 0, 0);
             cnt1 = 0;
         }
