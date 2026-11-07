@@ -89,7 +89,7 @@
 #define LANE_MIN_MS 150 // ハンドルのキープ時間。これだけ旋回してから、センターラインが見えたら復帰する
 // 旋回の最長の時間(ms)。キープ時間より長くする。長いと曲げすぎる
 #define LANE_MAX_MS_RIGHT 185
-#define LANE_MAX_MS_LEFT 190
+#define LANE_MAX_MS_LEFT 175
 // 右レーンは 53 で最低これだけ待ってから曲げ始める(ms)。切れ目を早く読むと曲げ始めが早すぎ、左の線を取った
 // (実車 data0110, 0111, 0138: 84〜85ms で失敗。data0104, 0107, 0108, 0139: 102〜119ms で成功)
 #define LANE_CUT_MIN_RIGHT 0
@@ -139,6 +139,15 @@
 #define SPD_REF_LEARN_MAX 1.3f
 #define SPD_RATE 0.01f           // 目標との差 1 につき、1ms に変える出力(%)
 #define SPD_MOTOR_MIN 50         // 出力の下限(%)
+// 場所のブレーキ。エンコーダは下り坂でも 16〜17 で頭打ちになる走りがある(data0007)ので、イベントからの時間で出力を抑える
+// 下りは左レーン復帰の 5〜6.5 秒後、落ちたカーブは右クランクの 5〜5.5 秒後(data0120〜0164 で 35 以上を読んだ場所)
+#define ZONE_LANE_FROM_MS 4700
+#define ZONE_LANE_TO_MS 6700
+#define ZONE_LANE_MOTOR 62
+#define ZONE_CRANK_FROM_MS 4800
+#define ZONE_CRANK_TO_MS 6200
+#define ZONE_CRANK_MOTOR 66
+#define ZONE_SLEW 0.1f           // 1ms に変える出力(%)
 #define SPD_BRAKE_ENC 33         // 下り坂のブレーキ: エンコーダの実値がこれを超えたら強く下げる。35 だとカーブで 34 のまま入らず線を外した(data0161)
 #define SPD_BRAKE_RATE 0.03f     // 超えた 1 につき、1ms に下げる出力(%)
 #define SPD_MOTOR_MAX 80         // 出力の上限(%)。86 だと速すぎてカーブで線を外した(data0145)
@@ -275,6 +284,8 @@ volatile int msd_handle, msd_l, msd_r;
 //------------------------------------------------------------------//
 volatile int motorSpeed;  // モーター出力指示の変数
 volatile float spdMotor = 74.0f; // Un6�n��(%)
+volatile float zoneMotor = 100.0f; // 場所のブレーキの出力の上限(%)
+volatile int zoneKind = 0;         // 0: なし、1: 右クランクのあと、2: 左レーンのあと
 volatile float spdFast = SPD_REF_INIT, spdRef = SPD_REF_INIT;      // 坂の速度制御の移動平均(速い平均・遅い平均)
 volatile int logSpdAdj = 0, logSpdFast = 0, logSpdRef = 0; // ログ専用
 // 線の明るさのしきい値の自動調整(createLineFlag)。詳しくは createLineFlag のコメント
@@ -1277,7 +1288,7 @@ void intTimer(void)
 
                 laneCutMin = LANE_CUT_MIN_RIGHT;
                 laneMaxMs = LANE_MAX_MS_RIGHT;
-                laneHandleVal = -12.0f;
+                laneHandleVal = -13.0f;
                 laneMotorPowerLeft = 75;
                 laneMotorPowerRight = 60;
                 laneCounterMotorPowerRight = 60; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
@@ -1321,7 +1332,16 @@ void intTimer(void)
                 spdMotor = SPD_MOTOR_MIN;
             if (spdMotor > SPD_MOTOR_MAX)
                 spdMotor = SPD_MOTOR_MAX;
-            motorSpeed = (int)spdMotor;
+            float zoneCap = 100.0f;
+            if (zoneKind == 2 && cnt1 >= ZONE_LANE_FROM_MS && cnt1 < ZONE_LANE_TO_MS)
+                zoneCap = ZONE_LANE_MOTOR;
+            if (zoneKind == 1 && cnt1 >= ZONE_CRANK_FROM_MS && cnt1 < ZONE_CRANK_TO_MS)
+                zoneCap = ZONE_CRANK_MOTOR;
+            if (zoneMotor > zoneCap)
+                zoneMotor -= ZONE_SLEW;
+            else if (zoneMotor < zoneCap)
+                zoneMotor += ZONE_SLEW;
+            motorSpeed = (int)((spdMotor < zoneMotor) ? spdMotor : zoneMotor);
             logSpdAdj = motorSpeed - motorAcsel;
             logSpdFast = (int)(spdFast * 10);
             logSpdRef = (int)(spdRef * 10);
@@ -1414,6 +1434,7 @@ void intTimer(void)
             //while(1) motor(0, 0);
             encoder.clear();
             pattern = 11;
+            zoneKind = 0;
             cnt1 = 0;
             resetFlag = true;
         }
@@ -1426,6 +1447,7 @@ void intTimer(void)
            // while(1) motor(0, 0);
             encoder.clear();
             pattern = 11;
+            zoneKind = 1;
             cnt1 = 0;
             resetFlag = true;
         }
@@ -1508,6 +1530,7 @@ void intTimer(void)
         {
            // while(1) motor(0, 0);
             pattern = 11;
+            zoneKind = (laneHandleVal > 0) ? 2 : 0;
             led_m(100, 0, 0, 0);
             cnt1 = 0;
         }
