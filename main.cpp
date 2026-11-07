@@ -94,7 +94,7 @@
 // (実車 data0110, 0111, 0138: 84〜85ms で失敗。data0104, 0107, 0108, 0139: 102〜119ms で成功)
 #define LANE_CUT_MIN_RIGHT 0
 // 右レーンは 53 でこの時間(ms)がすぎたら、切れ目を読めなくても曲げ始める。読むのが遅い回は曲がり始めがばらついた(100〜134ms)
-#define LANE_CUT_MAX_RIGHT 100
+#define LANE_CUT_MAX_RIGHT 85
 #define LANE_CUT_MAX_LEFT 70
 // 右レーンのハンドルの補正。曲げ始めの直前に線が右へ動いていると車は左を向いていて足りず(18〜22)、線がすでに左にあると曲げすぎる(-4〜-8)
 // 右レーン 31 回の集計より。固定の値ではどちらかが失敗するので、走りごとに補正する
@@ -105,6 +105,12 @@
 #define LANE_POS_FROM -2          // 線の位置がこれより左だとハンドルを減らす
 #define LANE_POS_GAIN 0.2f
 #define LANE_POS_MAX 1.0f
+// 左レーンの補正。線が右に寄っていると車はもう左にいて、通り越す(きれい +1、通り越し +4.6。実車 data0037: +11)
+#define LANE_LEFT_POS_OVER 3      // 線の位置がこれより右だとハンドルを減らす
+#define LANE_LEFT_POS_UNDER -4    // 線の位置がこれより左だとハンドルを増やす
+#define LANE_LEFT_POS_GAIN 0.2f
+#define LANE_LEFT_LESS_MAX 1.5f
+#define LANE_LEFT_MORE_MAX 1.0f
 // 右クランクのこの時間(ms)のあいだは、左レーンのハーフが少し欠けていても読む。左レーンは右クランクの約 2 秒後にある
 // (実車 data0011: 左 18・右 0・行全体 82 で見逃した)。この時間の外で緩めると誤検出が増える
 #define HALF_LEFT_FROM_MS 1500
@@ -1593,6 +1599,24 @@ void intTimer(void)
                     extra -= less;
                 }
                 laneTurnHandle = laneHandleVal - extra;
+            }
+            else
+            {
+                float pos = (lanePos[0] + lanePos[1] + lanePos[2] + lanePos[3]) / 4.0f;
+                float extra = 0.0f;
+                if (pos > LANE_LEFT_POS_OVER)
+                {
+                    extra = -(pos - LANE_LEFT_POS_OVER) * LANE_LEFT_POS_GAIN;
+                    if (extra < -LANE_LEFT_LESS_MAX)
+                        extra = -LANE_LEFT_LESS_MAX;
+                }
+                else if (pos < LANE_LEFT_POS_UNDER)
+                {
+                    extra = (LANE_LEFT_POS_UNDER - pos) * LANE_LEFT_POS_GAIN;
+                    if (extra > LANE_LEFT_MORE_MAX)
+                        extra = LANE_LEFT_MORE_MAX;
+                }
+                laneTurnHandle = laneHandleVal + extra;
             }
             led_m(100, 1, 0, 0);
 
