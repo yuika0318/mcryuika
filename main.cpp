@@ -156,11 +156,11 @@
 #define ZONE_LANE_MOTOR 62
 #define ZONE_CRANK_FROM_MS 500
 #define ZONE_CRANK_TO_MS 6200
-#define ZONE_CRANK_MOTOR 72
+#define ZONE_CRANK_MOTOR 68
 // レーンチェンジ復帰の直後は線を取り直す間だけ遅くする。出力 80 のままだと舵が振れた(data0016)
 #define ZONE_RECOVER_MS 1500
 #define ZONE_RECOVER_MOTOR 70
-#define ZONE_START_MOTOR 72     // 走り始めから最初のイベントまでの出力の上限。下りの場所がイベントから分からないので全部抑える(data0014)
+#define ZONE_START_MOTOR 68     // 走り始めから最初のイベントまでの出力の上限。下りの場所がイベントから分からないので全部抑える(data0014)
 #define ZONE_SLEW 0.1f           // 1ms に変える出力(%)
 #define SPD_BRAKE_ENC 33         // 下り坂のブレーキ: エンコーダの実値がこれを超えたら強く下げる。35 だとカーブで 34 のまま入らず線を外した(data0161)
 #define SPD_BRAKE_RATE 0.03f     // 超えた 1 につき、1ms に下げる出力(%)
