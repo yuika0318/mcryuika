@@ -93,6 +93,16 @@
 // 右レーンは 53 で最低これだけ待ってから曲げ始める(ms)。切れ目を早く読むと曲げ始めが早すぎ、左の線を取った
 // (実車 data0110, 0111, 0138: 84〜85ms で失敗。data0104, 0107, 0108, 0139: 102〜119ms で成功)
 #define LANE_CUT_MIN_RIGHT 0
+// 右レーンは 53 でこの時間(ms)がすぎたら、切れ目を読めなくても曲げ始める。読むのが遅い回は曲がり始めがばらついた(100〜134ms)
+#define LANE_CUT_MAX_RIGHT 115
+#define LANE_CUT_MAX_LEFT 1800
+// 右クランクのこの時間(ms)のあいだは、左レーンのハーフが少し欠けていても読む。左レーンは右クランクの約 2 秒後にある
+// (実車 data0011: 左 18・右 0・行全体 82 で見逃した)。この時間の外で緩めると誤検出が増える
+#define HALF_LEFT_FROM_MS 1500
+#define HALF_LEFT_TO_MS 3000
+#define HALF_LEFT_N_MIN 75
+#define HALF_LEFT_L_MIN 16
+#define HALF_LEFT_R_MAX 8
 // レーンチェンジ(52・53)の舵のゲイン。手前の行(近く)を見ているので、通常より下げる
 #define LANE_GAIN_52 0.25f
 #define LANE_GAIN_53 0.15f
@@ -144,7 +154,7 @@
 #define ZONE_LANE_FROM_MS 4700
 #define ZONE_LANE_TO_MS 6700
 #define ZONE_LANE_MOTOR 62
-#define ZONE_CRANK_FROM_MS 4800
+#define ZONE_CRANK_FROM_MS 3000
 #define ZONE_CRANK_TO_MS 6200
 #define ZONE_CRANK_MOTOR 66
 #define ZONE_SLEW 0.1f           // 1ms に変える出力(%)
@@ -318,6 +328,7 @@ volatile signed int allDeviation[IMAGE_HEIGHT];
 volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う、23 行目の偏差の直近 3 フレームの中央値
 volatile bool laneLost = false; // レーンチェンジ中、手前の行のセンターラインがいったん切れたら true
 volatile int laneCutMin = 0; // 53 で曲げ始めるまでの最低の待ち時間(ms)
+volatile int laneCutMax = LANE_CUT_MAX_LEFT; // 53 で曲げ始めるまでの最長の待ち時間(ms)
 volatile int laneMaxMs = LANE_MAX_MS_LEFT; // 55 の旋回の最長の時間(ms)
 
 volatile signed int leftDeviation[IMAGE_WIDTH];
@@ -1262,6 +1273,11 @@ void intTimer(void)
                 lineflag_left = false;
                 lineflag_right = false;
             }
+            if (zoneKind == 1 && cnt1 >= HALF_LEFT_FROM_MS && cnt1 < HALF_LEFT_TO_MS && !lineflag_cross && !lineflag_left && !lineflag_right &&
+                logBrightTotal >= HALF_LEFT_N_MIN && logLeftCount >= HALF_LEFT_L_MIN && logRightCount <= HALF_LEFT_R_MAX)
+            {
+                lineflag_left = true;
+            }
             if (!lineflag_cross && !lineflag_left && !lineflag_right && logBrightTotal >= HALF_N_MIN)
             {
                 if (logLeftCount >= HALF_LINE_MIN && logRightCount < HALF_LINE_MIN)
@@ -1287,6 +1303,7 @@ void intTimer(void)
                 laneDistance = 125;
 
                 laneCutMin = LANE_CUT_MIN_RIGHT;
+                laneCutMax = LANE_CUT_MAX_RIGHT;
                 laneMaxMs = LANE_MAX_MS_RIGHT;
                 laneHandleVal = -12.0f;
                 laneMotorPowerLeft = 75;
@@ -1301,6 +1318,7 @@ void intTimer(void)
                 laneDistance = 140;
 
                 laneCutMin = 0;
+                laneCutMax = LANE_CUT_MAX_LEFT;
                 laneMaxMs = LANE_MAX_MS_LEFT;
                 laneHandleVal = 13.0f;
                 laneMotorPowerLeft = 60;
@@ -1499,7 +1517,7 @@ void intTimer(void)
             break;
         }
         // 切れ目を読んだら、直進(54)を挟まず、そのまま曲げる(55)
-        if (!lineflag_center && cnt1 >= laneCutMin)
+        if ((!lineflag_center && cnt1 >= laneCutMin) || cnt1 >= laneCutMax)
         {
 
             pattern = 55;
