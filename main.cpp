@@ -107,9 +107,16 @@
 // (実車 data0092: 右クランクのクロスが 左 29・右 17 に欠けて左レーンチェンジに化けたが、手前の行は左右とも 29 だった)
 // クロスのフレームが画素数 0 に欠けることがある(実車 data0108: 次のフレームの手前の行が 左 29・右 23)。26 では拾えなかったので 22 にした
 #define CROSS_NEAR_MIN 22
-// 通常トレースの舵の微分のゲインと上限。P だけだと 1 秒に 2〜3 回の揺れが続く(実車 data0108)ので、偏差の変化で先に戻す
-#define TRACE_D_GAIN 0.5f
-#define TRACE_D_MAX 6
+// 通常トレースの舵のゲインの自動調整。2 秒ごとに偏差の振れを数え、多ければ下げ、少なければ戻す。電池や路面で揺れ方が変わるため
+// 微分は使わない。線を取り直す瞬間の偏差の跳びを増幅し、舵が 25 まで振れてレーンチェンジを失敗した(実車 data0109, 0110)
+#define TRACE_GAIN_MAX 0.28f
+#define TRACE_GAIN_MIN 0.24f
+#define TRACE_GAIN_DOWN 0.01f
+#define TRACE_GAIN_UP 0.005f
+#define TRACE_SWING_MIN 20    // 偏差がこれ以上逆へ動いたら 1 回の振れとして数える
+#define TRACE_SWING_HIGH 7    // 2 秒の振れがこれ以上ならゲインを下げる
+#define TRACE_SWING_LOW 3     // 2 秒の振れがこれ以下ならゲインを戻す
+#define TRACE_WINDOW_FRAMES 120
 // クロスのあと(23)のクランクの線は、片側の画素数がこれ以上あれば検出する。普通の判定は 28 以上で、1 画素足りないと見逃す
 // (実車 data0107: 左クランクの線が 27 で見逃され、83ms 遅れて曲がり始めてコースの奥へ入った)
 #define CRANK_LINE_MIN 26
@@ -299,7 +306,7 @@ volatile bool lineflag_cross = false;
 
 volatile signed int allDeviation[IMAGE_HEIGHT];
 volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う、23 行目の偏差の直近 3 フレームの中央値
-volatile signed int deviationDelta23 = 0;  // 上の中央値の 1 フレームの変化(舵の微分に使う)
+volatile float traceGain = TRACE_GAIN_MAX;  // 通常トレースの舵のゲイン(自動調整)
 
 volatile signed int leftDeviation[IMAGE_WIDTH];
 volatile signed int rightDeviation[IMAGE_WIDTH];
@@ -373,6 +380,7 @@ typedef struct
     signed int brightN; // 行全体で明るい画素数
     signed int cntL2;   // 10 行手前の行で、左側の明るい画素数
     signed int cntR2;   // 10 行手前の行で、右側の明るい画素数
+    signed int gain;    // 通常トレースの舵のゲイン(100 倍)
     // signed int imageData1[160]; // 白線検出時に使用する生データ
 
     // signed int imageData2[160]; // 白線検出時に使用する生データ
@@ -670,9 +678,9 @@ int main(void)
                 {
                     fprintf(fp, "%d,", log_data[i].imageData0[t]);
                 }
-                fprintf(fp, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,", log_data[i].spdAdj, log_data[i].spdFast, log_data[i].spdRef,
+                fprintf(fp, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,", log_data[i].spdAdj, log_data[i].spdFast, log_data[i].spdRef,
                         log_data[i].thr, log_data[i].thMax, log_data[i].thLo, log_data[i].thHoldF,
-                        log_data[i].cntL, log_data[i].cntR, log_data[i].brightN, log_data[i].cntL2, log_data[i].cntR2);
+                        log_data[i].cntL, log_data[i].cntR, log_data[i].brightN, log_data[i].cntL2, log_data[i].cntR2, log_data[i].gain);
 
                 fprintf(fp, "\n");
 
@@ -1075,6 +1083,7 @@ void intTimer(void)
             log_data[log_no].brightN = logBrightTotal;
             log_data[log_no].cntL2 = logLeftCount2;
             log_data[log_no].cntR2 = logRightCount2;
+            log_data[log_no].gain = (int)(traceGain * 100.0f + 0.5f);
             for (int i = 0; i < 160; i++)
             {
                 log_data[log_no].imageData0[i] = getImage(i, 60);
@@ -1342,14 +1351,7 @@ void intTimer(void)
             logSpdRef = (int)(spdRef * 10);
         }
         motor(motorSpeed, motorSpeed);
-        {
-            float dTerm = deviationDelta23 * TRACE_D_GAIN;
-            if (dTerm > TRACE_D_MAX)
-                dTerm = TRACE_D_MAX;
-            if (dTerm < -TRACE_D_MAX)
-                dTerm = -TRACE_D_MAX;
-            myHandleVal = deviationMedian23 * 0.28 + dTerm;
-        }
+        myHandleVal = deviationMedian23 * traceGain;
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= 1120 * 200)
@@ -2667,8 +2669,81 @@ void edgeTracerArrey(void)//偏差(allDivisionを作成する関数
         int lo = (a < b) ? a : b;
         int hi = (a < b) ? b : a;
         int median = (c < lo) ? lo : ((c > hi) ? hi : c);
-        deviationDelta23 = median - deviationMedian23;
         deviationMedian23 = median;
+
+        // 通常トレース中だけ、偏差の振れを数えてゲインを調整する。クランクやレーンチェンジの大きな動きは数えない
+        static int swingDir = 0, swingLo = 0, swingHi = 0, swingExt = 0, swingCnt = 0, swingFrames = 0;
+        if (pattern != 11)
+        {
+            swingDir = 0;
+            swingCnt = 0;
+            swingFrames = 0;
+        }
+        else
+        {
+            if (swingFrames == 0 && swingDir == 0)
+            {
+                swingLo = median;
+                swingHi = median;
+            }
+            if (swingDir == 0)
+            {
+                if (median < swingLo)
+                    swingLo = median;
+                if (median > swingHi)
+                    swingHi = median;
+                if (median <= swingHi - TRACE_SWING_MIN)
+                {
+                    swingDir = -1;
+                    swingExt = median;
+                    swingCnt++;
+                }
+                else if (median >= swingLo + TRACE_SWING_MIN)
+                {
+                    swingDir = 1;
+                    swingExt = median;
+                    swingCnt++;
+                }
+            }
+            else if (swingDir > 0)
+            {
+                if (median > swingExt)
+                    swingExt = median;
+                if (median <= swingExt - TRACE_SWING_MIN)
+                {
+                    swingDir = -1;
+                    swingExt = median;
+                    swingCnt++;
+                }
+            }
+            else
+            {
+                if (median < swingExt)
+                    swingExt = median;
+                if (median >= swingExt + TRACE_SWING_MIN)
+                {
+                    swingDir = 1;
+                    swingExt = median;
+                    swingCnt++;
+                }
+            }
+            swingFrames++;
+            if (swingFrames >= TRACE_WINDOW_FRAMES)
+            {
+                float g = traceGain;
+                if (swingCnt >= TRACE_SWING_HIGH)
+                    g -= TRACE_GAIN_DOWN;
+                else if (swingCnt <= TRACE_SWING_LOW)
+                    g += TRACE_GAIN_UP;
+                if (g < TRACE_GAIN_MIN)
+                    g = TRACE_GAIN_MIN;
+                if (g > TRACE_GAIN_MAX)
+                    g = TRACE_GAIN_MAX;
+                traceGain = g;
+                swingCnt = 0;
+                swingFrames = 0;
+            }
+        }
     }
 
     //----------------------------------------------------
