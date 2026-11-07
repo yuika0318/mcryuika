@@ -1293,7 +1293,7 @@ void intTimer(void)
         }
         
         motorTarget = 65; // エンコーダー目標値
-        motorAcsel = 82;  // アクセル値
+        motorAcsel = 74;  // アクセル値。元 82。新しい電池だと 82 で速すぎて舵が揺れた(data0141: エンコーダ上位 10% が 32、前の電池は 18〜26)
         motorBreake = 52; // ブレーキ値
         motorNul = 65;    // ニュートラル値
 
