@@ -1392,7 +1392,7 @@ void intTimer(void)
             logSpdRef = (int)(spdRef * 10);
         }
         motor(motorSpeed, motorSpeed);
-        myHandleVal = deviationMedian23 * 0.24;
+        myHandleVal = deviationMedian23 * 0.243;
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= 1120 * 200)
