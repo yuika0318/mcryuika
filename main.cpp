@@ -81,6 +81,8 @@
 // 線の明るさのしきい値の自動調整
 // 通常トレースで線の検出を始めるまでの待ち時間(ms)。クランク・レーンチェンジ直後の偽の線を避ける
 #define LINE_DETECT_WAIT_MS 350
+// レーン復帰のあとは本物のイベントが 3 秒以上来ないので、誤検出を防ぐため長く待つ(実車 data0046: 右レーンの 1.3 秒後に偽のクロス)
+#define LINE_DETECT_WAIT_LANE_MS 2500
 // 片側だけ映った線の「行全体の明るい画素数」がこれ未満なら、ハーフではないので無視する
 #define HALF_N_MIN 85
 // レーンチェンジ(53〜55)で検出の行・中心線の行・偏差の行を手前に下げる行数
@@ -1306,7 +1308,7 @@ void intTimer(void)
         crankMotorPowerIN = 40;
         // 検出を始めるまでの待ち時間。900ms だと、レーンチェンジの 450ms 後に来た右クランクのクロスを見逃した
         // (実車 data0066)。待ち時間の直後 300〜900ms に偽の線は出ていなかったので、LINE_DETECT_WAIT_MS に短くした
-        if(cnt1>LINE_DETECT_WAIT_MS)
+        if (cnt1 > ((zoneKind == 2 || zoneKind == 4) ? LINE_DETECT_WAIT_LANE_MS : LINE_DETECT_WAIT_MS))
         {
             if (!lineflag_cross && (((lineflag_left || lineflag_right) && logBrightTotal >= CROSS_N_MIN) ||
                                     (logLeftCount2 >= CROSS_NEAR_MIN && logRightCount2 >= CROSS_NEAR_MIN)))
