@@ -1258,7 +1258,7 @@ void intTimer(void)
         // 通常トレース
         led_m(50, 1, 1, 1);
 
-        lineSkipDistance = 320;
+        lineSkipDistance = 285;
 
         crankDistance = 600;
 
@@ -1331,7 +1331,7 @@ void intTimer(void)
                 laneCutMin = 0;
                 laneCutMax = LANE_CUT_MAX_LEFT;
                 laneMaxMs = LANE_MAX_MS_LEFT;
-                laneHandleVal = 13.0f;
+                laneHandleVal = 12.0f;
                 laneMotorPowerLeft = 60;
                 laneMotorPowerRight = 75;
                 laneCounterMotorPowerRight = 75; // 旋回(55)で実際に使う右モータ(以前は 0 だった)
