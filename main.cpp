@@ -86,9 +86,10 @@
 // レーンチェンジ(53〜55)で検出の行・中心線の行・偏差の行を手前に下げる行数
 #define LANE_ROW_DOWN 3 // 12→6→3 と減らして、遠く(27 行目付近)を見る。センターラインの切れ目に早く気づき、曲がり始めが早くなる
 // レーンチェンジの旋回(55)で、センターラインが見えても復帰してよくなる最短時間(ms)
-#define LANE_MIN_MS 180 // ハンドルのキープ時間。これだけ旋回してから、センターラインが見えたら復帰する
-// センターラインが見えなかったときの最長の旋回時間(ms)。キープ時間(180ms)より長くする必要がある
-#define LANE_MAX_MS 300
+#define LANE_MIN_MS 150 // ハンドルのキープ時間。これだけ旋回してから、センターラインが見えたら復帰する
+// 旋回の最長の時間(ms)。キープ時間より長くする。長いと曲げすぎる
+#define LANE_MAX_MS_RIGHT 170
+#define LANE_MAX_MS_LEFT 190
 // 右レーンは 53 で最低これだけ待ってから曲げ始める(ms)。切れ目を早く読むと曲げ始めが早すぎ、左の線を取った
 // (実車 data0110, 0111, 0138: 84〜85ms で失敗。data0104, 0107, 0108, 0139: 102〜119ms で成功)
 #define LANE_CUT_MIN_RIGHT 100
@@ -97,9 +98,9 @@
 #define LANE_GAIN_53 0.15f
 // 左クランクの時間(ms)
 #define CRANK_LEFT_MS 460
-// 片側だけの判定でも、行全体の明るい画素数がこれ以上ならクロスとして扱う。本物のハーフラインは 121 以下、クロスはほとんど 127 以上
-// (実車 data0091: 左クランクのクロスが 左 21・右 29・行全体 138 で、右レーンチェンジに化けた)
-#define CROSS_N_MIN 125
+// 片側だけの判定でも、行全体の明るい画素数がこれ以上ならクロスとして扱う。本物のハーフは 107 以下(p52 の途中は 104 以下)
+// クロスは 2 フレームに割れて片側ずつ映ることがある(実車 data0143: 左 12・右 29・107 のあと 左 29・右 26・116)
+#define CROSS_N_MIN 108
 // 通常トレース(11)で、10 行手前の行の左右がどちらもこれ以上なら、クロスとして扱う。p52 では使わない
 // (実車 data0104: 本物の左ハーフの次のフレームで手前の行が左右 29・28 になり、クロスに化けて左レーンが読めなかった)
 // (実車 data0092: 右クランクのクロスが 左 29・右 17 に欠けて左レーンチェンジに化けたが、手前の行は左右とも 29 だった)
@@ -137,7 +138,7 @@
 #define SPD_REF_LEARN_MAX 1.3f
 #define SPD_RATE 0.002f          // 目標との差 1 につき、1ms に変える出力(%)。遅ければ上げ続け、速ければ下げ続けるので、電池が変わっても目標の速さに落ち着く
 #define SPD_MOTOR_MIN 60         // 出力の下限(%)
-#define SPD_MOTOR_MAX 86         // 出力の上限(%)。エンコーダが読めない間に上がりすぎないようにする
+#define SPD_MOTOR_MAX 78         // 出力の上限(%)。86 だと張り付いて速すぎ、カーブで線を外した(data0145)
 #define SPD_DOWN_DECAY 0.995f   // 下り坂の速さはピークを保持し、1ms ごとにこの倍率で下げる(時定数 約 200ms)。エンコーダは断続的にしか値が出ず、平均だとブレーキが入らなかった(data0108)
 
 //------------------------------------------------------------------//
@@ -303,6 +304,7 @@ volatile signed int allDeviation[IMAGE_HEIGHT];
 volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う、23 行目の偏差の直近 3 フレームの中央値
 volatile bool laneLost = false; // レーンチェンジ中、手前の行のセンターラインがいったん切れたら true
 volatile int laneCutMin = 0; // 53 で曲げ始めるまでの最低の待ち時間(ms)
+volatile int laneMaxMs = LANE_MAX_MS_LEFT; // 55 の旋回の最長の時間(ms)
 
 volatile signed int leftDeviation[IMAGE_WIDTH];
 volatile signed int rightDeviation[IMAGE_WIDTH];
@@ -1271,7 +1273,8 @@ void intTimer(void)
                 laneDistance = 125;
 
                 laneCutMin = LANE_CUT_MIN_RIGHT;
-                laneHandleVal = -10;
+                laneMaxMs = LANE_MAX_MS_RIGHT;
+                laneHandleVal = -11;
                 laneMotorPowerLeft = 75;
                 laneMotorPowerRight = 70;
                 laneCounterMotorPowerRight = 70; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
@@ -1284,6 +1287,7 @@ void intTimer(void)
                 laneDistance = 140;
 
                 laneCutMin = 0;
+                laneMaxMs = LANE_MAX_MS_LEFT;
                 laneHandleVal = 13;
                 laneMotorPowerLeft = 60;
                 laneMotorPowerRight = 70;
@@ -1441,7 +1445,7 @@ void intTimer(void)
         // 中心線の帯が窓に寄ってきて片側だけ満たすことがあり、左レーンチェンジが「クロス→クランク」に化けた
         // (実車 data0051: 左を検出した直後に右だけ映った / data0056: 右の誤検出の直後に左が映った)。
         // クロスは左右が同じフレームで両方映ったとき(lineflag_cross)だけにする
-        if (lineflag_cross == 1 || (logLeftCount2 >= CROSS_NEAR_P52_MIN && logRightCount2 >= CROSS_NEAR_P52_MIN && logBrightTotal >= CROSS_NEAR_P52_N))
+        if (lineflag_cross == 1 || logBrightTotal >= CROSS_N_MIN || (logLeftCount2 >= CROSS_NEAR_P52_MIN && logRightCount2 >= CROSS_NEAR_P52_MIN && logBrightTotal >= CROSS_NEAR_P52_N))
         {
             pattern = 22;
             break;
@@ -1501,12 +1505,12 @@ void intTimer(void)
         motor(laneMotorPowerLeft, laneCounterMotorPowerRight);
         // 曲げて進むと、切れていた(手前の行の)センターラインが、新しい位置で見えてくる。
         // いったん切れたあとにセンターラインが見えたら、通常トレースへ復帰する(最短 LANE_MIN_MS)
-        // 見えなかったときのために、LANE_MAX_MS を最長とする
+                // 見えなかったときのために、laneMaxMs を最長とする
         if (!lineflag_center)
         {
             laneLost = true;
         }
-        if (cnt1 > LANE_MAX_MS || (laneLost && lineflag_center && cnt1 >= LANE_MIN_MS))
+        if (cnt1 > laneMaxMs || (laneLost && lineflag_center && cnt1 >= LANE_MIN_MS))
         {
            // while(1) motor(0, 0);
             pattern = 11;
