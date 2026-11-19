@@ -106,7 +106,7 @@
 #define LANE_SLOPE_MAX 2.0f
 #define LANE_POS_FROM -2          // 線の位置がこれより左だとハンドルを減らす
 #define LANE_POS_GAIN 0.2f
-#define LANE_POS_MAX 1.5f
+#define LANE_POS_MAX 1.0f
 // 左レーンの補正。線が右に寄っていると車はもう左にいて、通り越す(きれい +1、通り越し +4.6。実車 data0037: +11)
 #define LANE_LEFT_POS_OVER 3      // 線の位置がこれより右だとハンドルを減らす
 #define LANE_LEFT_POS_UNDER -4    // 線の位置がこれより左だとハンドルを増やす
@@ -120,6 +120,7 @@
 #define LANE_LOCK_FROM 30         // 曲がった側でこの画素より外の線をつかむ
 #define LANE_LOCK_JUMP 30         // 1 フレームでこれより離れた線には乗り換えない
 #define LANE_LOCK_GAIN 0.22f      // つかんだ線の位置で舵を決めるゲイン
+#define LANE_LOCK_HANDLE_MAX 10  // 線を追うときの舵の上限。線が遠いと 16 まで切って通り越した(実車 data0108)
 #define LANE_LEFT_LESS_MAX 0.0f  // 減らす補正は使わない。線が右寄りのときに減らすと曲がる量が足りなかった(実車 data0076, 0088)
 #define LANE_LEFT_MORE_MAX 0.0f  // 増やす補正は使わない。線が左にあるときに増やすと通り越した(実車 data0044)
 // 右クランクのこの時間(ms)のあいだは、左レーンのハーフが少し欠けていても読む。左レーンは右クランクの約 2 秒後にある
@@ -1464,7 +1465,13 @@ void intTimer(void)
         }
         motor(motorSpeed, motorSpeed);
         if ((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS && laneLocked)
+        {
             myHandleVal = (int)(-laneLockX * LANE_LOCK_GAIN);
+            if (myHandleVal > LANE_LOCK_HANDLE_MAX)
+                myHandleVal = LANE_LOCK_HANDLE_MAX;
+            if (myHandleVal < -LANE_LOCK_HANDLE_MAX)
+                myHandleVal = -LANE_LOCK_HANDLE_MAX;
+        }
         else
             myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : 0.242f);
         handle(myHandleVal);
