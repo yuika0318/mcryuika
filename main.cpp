@@ -118,7 +118,7 @@
 // 復帰後 LANE_LOCK_MS は 60 行目の線を見て、曲がった側の外から入ってきた線をつかみ、以後はいちばん近い線を追い続ける
 #define LANE_LOCK_MS 1200
 #define LANE_LOCK_FROM 30         // 曲がった側でこの画素より外の線をつかむ
-#define LANE_LOCK_JUMP 30         // 1 フレームでこれより離れた線には乗り換えない
+#define LANE_LOCK_JUMP 50         // 1 フレームでこれより離れた線には乗り換えない
 #define LANE_LOCK_GAIN 0.22f      // つかんだ線の位置で舵を決めるゲイン
 #define LANE_LEFT_LESS_MAX 0.0f  // 減らす補正は使わない。線が右寄りのときに減らすと曲がる量が足りなかった(実車 data0076, 0088)
 #define LANE_LEFT_MORE_MAX 0.0f  // 増やす補正は使わない。線が左にあるときに増やすと通り越した(実車 data0044)
