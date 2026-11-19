@@ -114,7 +114,7 @@
 // レーン復帰の直後は舵のゲインを下げる。線を通り越したあとに大きく切り返して反対側へ落ちた(実車 data0043, 0044: 舵 16)
 #define LANE_RECOVER_GAIN_MS 1200
 #define LANE_RECOVER_GAIN 0.21f
-#define LANE_LEFT_LESS_MAX 0.5f
+#define LANE_LEFT_LESS_MAX 0.0f  // 減らす補正は使わない。線が右寄りのときに減らすと曲がる量が足りなかった(実車 data0076, 0088)
 #define LANE_LEFT_MORE_MAX 0.0f  // 増やす補正は使わない。線が左にあるときに増やすと通り越した(実車 data0044)
 // 右クランクのこの時間(ms)のあいだは、左レーンのハーフが少し欠けていても読む。左レーンは右クランクの約 2 秒後にある
 // (実車 data0011: 左 18・右 0・行全体 82 で見逃した)。この時間の外で緩めると誤検出が増える
@@ -198,6 +198,11 @@
 #define ZONE_RECOVER_MS 1500
 #define ZONE_RECOVER_MOTOR 70
 #define ZONE_START_MOTOR 72     // 走り始めから最初のイベントまでの出力の上限。下りの場所がイベントから分からないので全部抑える(data0014)
+// 左クランクのあとも、出た直後は出力を抑える。80 に戻って傾いたまま加速し、外へ落ちた(実車 data0086)
+#define ZONE_LCRANK_MS 1000
+#define ZONE_LCRANK_MOTOR 70
+// 走り始めの区間の右レーンは遅いので、同じ時間でも曲がりすぎる。ハンドルをさらに減らす(実車 data0087)
+#define LANE_RIGHT_START_LESS 1.0f
 #define ZONE_SLEW 0.1f           // 1ms に変える出力(%)
 // 最終の出力を下げるブレーキ。spdMotor を下げても、場所の上限より下には効かなかった(data0021: 31〜34 を読んでも出力 67 のまま線を外した)
 #define ZONE_BRAKE_ENC 30        // エンコーダの実値がこれ以上なら下げる
@@ -340,7 +345,7 @@ volatile int msd_handle, msd_l, msd_r;
 volatile int motorSpeed;  // モーター出力指示の変数
 volatile float spdMotor = 74.0f; // 速さの制御の出力(%)
 volatile float zoneMotor = 100.0f; // 場所のブレーキの出力の上限(%)
-volatile int zoneKind = 3;         // 0: なし、1: 右クランクのあと、2: 左レーンのあと、3: 走り始め、4: 右レーンのあと
+volatile int zoneKind = 3;         // 0: なし、1: 右クランクのあと、2: 左レーンのあと、3: 走り始め、4: 右レーンのあと、5: 左クランクのあと
 volatile float spdFast = SPD_REF_INIT, spdRef = SPD_REF_INIT;      // 坂の速度制御の移動平均(速い平均・遅い平均)
 volatile int logSpdAdj = 0, logSpdFast = 0, logSpdRef = 0; // ログ専用
 // 線の明るさのしきい値の自動調整(createLineFlag)。詳しくは createLineFlag のコメント
@@ -1412,6 +1417,8 @@ void intTimer(void)
                 zoneCap = ZONE_CRANK_MOTOR;
             if (zoneKind == 3)
                 zoneCap = ZONE_START_MOTOR;
+            if (zoneKind == 5 && cnt1 < ZONE_LCRANK_MS)
+                zoneCap = ZONE_LCRANK_MOTOR;
             if ((zoneKind == 2 || zoneKind == 4) && cnt1 < ZONE_RECOVER_MS)
                 zoneCap = ZONE_RECOVER_MOTOR;
             if (zoneMotor > zoneCap)
@@ -1542,7 +1549,8 @@ void intTimer(void)
             //while(1) motor(0, 0);
             encoder.clear();
             pattern = 11;
-            zoneKind = 0;
+            zoneKind = 5;
+            zoneMotor = ZONE_LCRANK_MOTOR;
             cnt1 = 0;
             resetFlag = true;
         }
@@ -1630,6 +1638,8 @@ void intTimer(void)
                         less = LANE_POS_MAX;
                     extra -= less;
                 }
+                if (zoneKind == 3)
+                    extra -= LANE_RIGHT_START_LESS;
                 laneTurnHandle = laneHandleVal - extra;
             }
             else
