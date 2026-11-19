@@ -94,16 +94,16 @@
 #define LANE_MAX_MS_LEFT 165
 // 右レーンは 53 で最低これだけ待ってから曲げ始める(ms)。切れ目を早く読むと曲げ始めが早すぎ、左の線を取った
 // (実車 data0110, 0111, 0138: 84〜85ms で失敗。data0104, 0107, 0108, 0139: 102〜119ms で成功)
-#define LANE_CUT_MIN_RIGHT 62
+#define LANE_CUT_MIN_RIGHT 80
 // 右レーンは 53 でこの時間(ms)がすぎたら、切れ目を読めなくても曲げ始める。読むのが遅い回は曲がり始めがばらついた(100〜134ms)
-#define LANE_CUT_MAX_RIGHT 67
+#define LANE_CUT_MAX_RIGHT 90
 #define LANE_CUT_MAX_LEFT 70
 // 右レーンのハンドルの補正。曲げ始めの直前に線が右へ動いていると車は左を向いていて足りず(18〜22)、線がすでに左にあると曲げすぎる(-4〜-8)
 // 右レーン 31 回の集計より。固定の値ではどちらかが失敗するので、走りごとに補正する
 #define LANE_ROW_SCAN 60          // 線の位置を見る行
 #define LANE_SLOPE_FROM 12        // 線の動きがこれより大きいとハンドルを増やす
 #define LANE_SLOPE_GAIN 0.2f
-#define LANE_SLOPE_MAX 2.0f
+#define LANE_SLOPE_MAX 0.0f  // 増やす補正は使わない(data0111, 0115: ハーフ中の舵で線が動き、誤って舵を増やして通り越した)
 #define LANE_POS_FROM -2          // 線の位置がこれより左だとハンドルを減らす
 #define LANE_POS_GAIN 0.2f
 #define LANE_POS_MAX 1.5f
