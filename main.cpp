@@ -127,7 +127,7 @@
 #define LANE_GAIN_52 0.25f
 #define LANE_GAIN_53 0.15f
 // 左クランクの時間(ms)
-#define CRANK_LEFT_MS 425
+#define CRANK_LEFT_MS 400
 // 右クランクの時間(ms)。入口の速度がほぼ 0 のときは回りが足りなかった(実車 data0030)
 #define CRANK_RIGHT_MS 400
 // 片側だけの判定でも、行全体の明るい画素数がこれ以上ならクロスとして扱う。本物のハーフは 107 以下(p52 の途中は 104 以下)
@@ -1372,7 +1372,7 @@ void intTimer(void)
                 laneCutMin = 0;
                 laneCutMax = LANE_CUT_MAX_LEFT;
                 laneMaxMs = LANE_MAX_MS_LEFT;
-                laneHandleVal = 12.5f;
+                laneHandleVal = 12.2f;
                 laneMotorPowerLeft = 60;
                 laneMotorPowerRight = 70;
                 laneCounterMotorPowerRight = 70; // 旋回(55)で実際に使う右モータ(以前は 0 だった)
