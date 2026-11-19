@@ -97,7 +97,7 @@
 #define LANE_CUT_MIN_RIGHT 62
 // 右レーンは 53 でこの時間(ms)がすぎたら、切れ目を読めなくても曲げ始める。読むのが遅い回は曲がり始めがばらついた(100〜134ms)
 #define LANE_CUT_MAX_RIGHT 67
-#define LANE_CUT_MAX_LEFT 55
+#define LANE_CUT_MAX_LEFT 70
 // 右レーンのハンドルの補正。曲げ始めの直前に線が右へ動いていると車は左を向いていて足りず(18〜22)、線がすでに左にあると曲げすぎる(-4〜-8)
 // 右レーン 31 回の集計より。固定の値ではどちらかが失敗するので、走りごとに補正する
 #define LANE_ROW_SCAN 60          // 線の位置を見る行
