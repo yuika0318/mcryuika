@@ -199,7 +199,7 @@
 #define ZONE_LANE_MOTOR 62
 #define ZONE_CRANK_FROM_MS 500
 #define ZONE_CRANK_TO_MS 7500
-#define ZONE_CRANK_MOTOR 71
+#define ZONE_CRANK_MOTOR 68
 // レーンチェンジ復帰の直後は線を取り直す間だけ遅くする。出力 80 のままだと舵が振れた(data0016)
 #define ZONE_RECOVER_MS 1500
 #define ZONE_RECOVER_MOTOR 70
@@ -1373,7 +1373,7 @@ void intTimer(void)
                 laneCutMin = LANE_CUT_MIN_RIGHT;
                 laneCutMax = LANE_CUT_MAX_RIGHT;
                 laneMaxMs = LANE_MAX_MS_RIGHT;
-                laneHandleVal = -11.0f;
+                laneHandleVal = -11.4f;
                 laneMotorPowerLeft = 75;
                 laneMotorPowerRight = 62;
                 laneCounterMotorPowerRight = 62; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
