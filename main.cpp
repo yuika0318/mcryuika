@@ -106,7 +106,7 @@
 #define LANE_SLOPE_MAX 2.0f
 #define LANE_POS_FROM -2          // 線の位置がこれより左だとハンドルを減らす
 #define LANE_POS_GAIN 0.2f
-#define LANE_POS_MAX 1.0f
+#define LANE_POS_MAX 1.5f
 // 左レーンの補正。線が右に寄っていると車はもう左にいて、通り越す(きれい +1、通り越し +4.6。実車 data0037: +11)
 #define LANE_LEFT_POS_OVER 3      // 線の位置がこれより右だとハンドルを減らす
 #define LANE_LEFT_POS_UNDER -4    // 線の位置がこれより左だとハンドルを増やす
@@ -1375,7 +1375,7 @@ void intTimer(void)
                 laneCutMin = 0;
                 laneCutMax = LANE_CUT_MAX_LEFT;
                 laneMaxMs = LANE_MAX_MS_LEFT;
-                laneHandleVal = 12.2f;
+                laneHandleVal = 12.0f;
                 laneMotorPowerLeft = 60;
                 laneMotorPowerRight = 70;
                 laneCounterMotorPowerRight = 70; // 旋回(55)で実際に使う右モータ(以前は 0 だった)
