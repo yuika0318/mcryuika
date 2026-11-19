@@ -127,6 +127,9 @@
 #define LANE_GAIN_52 0.25f
 #define LANE_GAIN_53 0.15f
 // 左クランクの時間(ms)
+// 電池による速さの違いを合わせる倍率。すべてのモータ出力に掛ける。曲がる処理は時間で決めているので、速さが変わると全部ずれる
+// 満充電だと前の電池より約 7% 速かった(data0068, 0069: 区間 8.5 秒、前は 9.1 秒)。電池が減ってきたら 1.0 に近づける
+#define MOTOR_SCALE 0.93f
 #define CRANK_LEFT_MS 425
 // 右クランクの時間(ms)。入口の速度がほぼ 0 のときは回りが足りなかった(実車 data0030)
 #define CRANK_RIGHT_MS 400
@@ -1799,6 +1802,8 @@ void motor(int accele_l, int accele_r)
         accele_r = -MAX_MOTOR_POWER;
     }
 
+    accele_l = (int)(accele_l * MOTOR_SCALE);
+    accele_r = (int)(accele_r * MOTOR_SCALE);
     msd_l = accele_l;
     msd_r = accele_r;
 
