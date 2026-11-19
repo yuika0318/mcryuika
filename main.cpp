@@ -103,7 +103,7 @@
 #define LANE_ROW_SCAN 60          // 線の位置を見る行
 #define LANE_SLOPE_FROM 12        // 線の動きがこれより大きいとハンドルを増やす
 #define LANE_SLOPE_GAIN 0.2f
-#define LANE_SLOPE_MAX 2.0f
+#define LANE_SLOPE_MAX 0.0f  // 増やす補正は使わない(data0111: ハーフ中の舵で線が動き、誤って -13.4 まで増えた。足りない回は線を追う処理で拾う)
 #define LANE_POS_FROM -2          // 線の位置がこれより左だとハンドルを減らす
 #define LANE_POS_GAIN 0.2f
 #define LANE_POS_MAX 1.0f
