@@ -114,7 +114,7 @@
 // レーン復帰の直後は舵のゲインを下げる。線を通り越したあとに大きく切り返して反対側へ落ちた(実車 data0043, 0044: 舵 16)
 #define LANE_RECOVER_GAIN_MS 1200
 #define LANE_RECOVER_GAIN 0.17f
-#define LANE_LEFT_LESS_MAX 1.5f
+#define LANE_LEFT_LESS_MAX 1.0f
 #define LANE_LEFT_MORE_MAX 0.0f  // 増やす補正は使わない。線が左にあるときに増やすと通り越した(実車 data0044)
 // 右クランクのこの時間(ms)のあいだは、左レーンのハーフが少し欠けていても読む。左レーンは右クランクの約 2 秒後にある
 // (実車 data0011: 左 18・右 0・行全体 82 で見逃した)。この時間の外で緩めると誤検出が増える
