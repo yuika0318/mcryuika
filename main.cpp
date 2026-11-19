@@ -128,6 +128,8 @@
 #define LANE_GAIN_53 0.15f
 // 左クランクの時間(ms)
 #define CRANK_LEFT_MS 400
+// 走り始めの区間で来た左クランクは、速度が出ていなくて回り切れないので長くする(実車 data0083: 走り出して 4.8 秒で落ちた)
+#define CRANK_LEFT_START_EXTRA_MS 50
 // 右クランクの時間(ms)。入口の速度がほぼ 0 のときは回りが足りなかった(実車 data0030)
 #define CRANK_RIGHT_MS 400
 // 片側だけの判定でも、行全体の明るい画素数がこれ以上ならクロスとして扱う。本物のハーフは 107 以下(p52 の途中は 104 以下)
@@ -371,6 +373,7 @@ volatile signed int allDeviation[IMAGE_HEIGHT];
 volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う、23 行目の偏差の直近 3 フレームの中央値
 volatile bool laneLost = false; // レーンチェンジ中、手前の行のセンターラインがいったん切れたら true
 volatile int laneCutMin = 0; // 53 で曲げ始めるまでの最低の待ち時間(ms)
+volatile int crankLeftMs = CRANK_LEFT_MS; // 今回の左クランクの時間(ms)
 volatile float laneTurnHandle = 0.0f; // 実際に切る舵(補正後)
 volatile int lanePos[4] = {0, 0, 0, 0}; // 52・53 の線の位置(新しい順。画像の中心から、右が正)
 volatile int crankCandTime = -1; // 23 で左クランクの候補を見つけた時刻(cnt1)。-1 はなし
@@ -1502,6 +1505,7 @@ void intTimer(void)
             led_m(100, 1, 1, 0);
             handle(25);
         
+            crankLeftMs = (zoneKind == 3) ? (CRANK_LEFT_MS + CRANK_LEFT_START_EXTRA_MS) : CRANK_LEFT_MS;
             motor(-100, 100);
             pattern = 31;
             encoder.clear();
@@ -1533,7 +1537,7 @@ void intTimer(void)
 
         led_m(100, 1, 0, 1);
         // 左クランクは出口の偏差が +36〜+64 と曲がり不足が続いたため(data0049, 0059, 0062, 0073)、410ms から 460ms に延ばした
-        if (cnt1>= CRANK_LEFT_MS)
+        if (cnt1>= crankLeftMs)
         {
             //while(1) motor(0, 0);
             encoder.clear();
