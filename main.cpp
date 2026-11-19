@@ -86,7 +86,7 @@
 // 片側だけ映った線の「行全体の明るい画素数」がこれ未満なら、ハーフではないので無視する
 #define HALF_N_MIN 85
 // レーンチェンジ(53〜55)で検出の行・中心線の行・偏差の行を手前に下げる行数
-#define LANE_ROW_DOWN 0 // 12→6→3→0 と減らして、遠く(24 行目)を見る。センターラインの切れ目に早く気づき、曲がり始めが早くなる
+#define LANE_ROW_DOWN 3 // 0 にすると右レーンが曲げすぎた(data0058, 0061)ので 3 に戻す
 // レーンチェンジの旋回(55)で、センターラインが見えても復帰してよくなる最短時間(ms)
 #define LANE_MIN_MS 150 // ハンドルのキープ時間。これだけ旋回してから、センターラインが見えたら復帰する
 // 旋回の最長の時間(ms)。キープ時間より長くする。長いと曲げすぎる
@@ -94,9 +94,9 @@
 #define LANE_MAX_MS_LEFT 175
 // 右レーンは 53 で最低これだけ待ってから曲げ始める(ms)。切れ目を早く読むと曲げ始めが早すぎ、左の線を取った
 // (実車 data0110, 0111, 0138: 84〜85ms で失敗。data0104, 0107, 0108, 0139: 102〜119ms で成功)
-#define LANE_CUT_MIN_RIGHT 55
+#define LANE_CUT_MIN_RIGHT 70
 // 右レーンは 53 でこの時間(ms)がすぎたら、切れ目を読めなくても曲げ始める。読むのが遅い回は曲がり始めがばらついた(100〜134ms)
-#define LANE_CUT_MAX_RIGHT 60
+#define LANE_CUT_MAX_RIGHT 75
 #define LANE_CUT_MAX_LEFT 55
 // 右レーンのハンドルの補正。曲げ始めの直前に線が右へ動いていると車は左を向いていて足りず(18〜22)、線がすでに左にあると曲げすぎる(-4〜-8)
 // 右レーン 31 回の集計より。固定の値ではどちらかが失敗するので、走りごとに補正する
@@ -113,7 +113,7 @@
 #define LANE_LEFT_POS_GAIN 0.2f
 // レーン復帰の直後は舵のゲインを下げる。線を通り越したあとに大きく切り返して反対側へ落ちた(実車 data0043, 0044: 舵 16)
 #define LANE_RECOVER_GAIN_MS 1200
-#define LANE_RECOVER_GAIN 0.17f
+#define LANE_RECOVER_GAIN 0.21f
 #define LANE_LEFT_LESS_MAX 1.0f
 #define LANE_LEFT_MORE_MAX 0.0f  // 増やす補正は使わない。線が左にあるときに増やすと通り越した(実車 data0044)
 // 右クランクのこの時間(ms)のあいだは、左レーンのハーフが少し欠けていても読む。左レーンは右クランクの約 2 秒後にある
@@ -182,7 +182,8 @@
 #define SPD_UP_GAIN 5.0f
 #define SPD_UP_MAX 16
 #define SPD_UP_HANDLE_MAX 4      // 舵がこれ以下(ほぼ直線)のときだけ足す。カーブで足すと曲がり切れず線を外した(実車 data0045: 出力 88)
-#define SPD_UP_MOTOR_MAX 84      // 足したあとの出力の上限(%)
+#define SPD_UP_MOTOR_MAX 80      // 足したあとの出力の上限(%)。通常の上限と同じにして、平地で出しすぎないようにする(data0057〜0061)
+#define SPD_UP_OVER_ZONE 4       // 場所のブレーキの区間では、その上限からこれだけまで足してよい
 // 場所のブレーキ。エンコーダは下り坂でも 16〜17 で頭打ちになる走りがある(data0007)ので、イベントからの時間で出力を抑える
 // 下りは左レーン復帰の 5〜6.5 秒後、落ちたカーブは右クランクの 5〜5.5 秒後(data0120〜0164 で 35 以上を読んだ場所)
 #define ZONE_LANE_FROM_MS 4700
@@ -1429,9 +1430,15 @@ void intTimer(void)
                 int upAdj = (int)((upTh - spdFast) * SPD_UP_GAIN);
                 if (upAdj > SPD_UP_MAX)
                     upAdj = SPD_UP_MAX;
-                motorSpeed += upAdj;
-                if (motorSpeed > SPD_UP_MOTOR_MAX)
-                    motorSpeed = SPD_UP_MOTOR_MAX;
+                int upLimit = SPD_UP_MOTOR_MAX;
+                if (zoneCap < 100.0f && (int)zoneCap + SPD_UP_OVER_ZONE < upLimit)
+                    upLimit = (int)zoneCap + SPD_UP_OVER_ZONE;
+                if (motorSpeed < upLimit)
+                {
+                    motorSpeed += upAdj;
+                    if (motorSpeed > upLimit)
+                        motorSpeed = upLimit;
+                }
             }
             logSpdAdj = motorSpeed - motorAcsel;
             logSpdFast = (int)(spdFast * 10);
