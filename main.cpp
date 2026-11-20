@@ -96,9 +96,9 @@
 #define LANE_MAX_MS_LEFT 165
 // 右レーンは 53 で最低これだけ待ってから曲げ始める(ms)。切れ目を早く読むと曲げ始めが早すぎ、左の線を取った
 // (実車 data0110, 0111, 0138: 84〜85ms で失敗。data0104, 0107, 0108, 0139: 102〜119ms で成功)
-#define LANE_CUT_MIN_RIGHT 95
+#define LANE_CUT_MIN_RIGHT 115
 // 右レーンは 53 でこの時間(ms)がすぎたら、切れ目を読めなくても曲げ始める。読むのが遅い回は曲がり始めがばらついた(100〜134ms)
-#define LANE_CUT_MAX_RIGHT 105
+#define LANE_CUT_MAX_RIGHT 125
 #define LANE_CUT_MAX_LEFT 70
 // 右レーンのハンドルの補正。曲げ始めの直前に線が右へ動いていると車は左を向いていて足りず(18〜22)、線がすでに左にあると曲げすぎる(-4〜-8)
 // 右レーン 31 回の集計より。固定の値ではどちらかが失敗するので、走りごとに補正する
@@ -199,6 +199,9 @@
 #define ZONE_LANE_FROM_MS 4700
 #define ZONE_LANE_TO_MS 6700
 #define ZONE_LANE_MOTOR 62
+// 左レーン後のカーブ(6.9〜9.3 秒)。出力 82 で入ると左右に揺れて落ちた(実車 data0125)
+#define ZONE_LCURVE_TO_MS 9500
+#define ZONE_LCURVE_MOTOR 72
 #define ZONE_CRANK_FROM_MS 500
 #define ZONE_CRANK_TO_MS 7500
 #define ZONE_CRANK_MOTOR 68
@@ -1423,6 +1426,8 @@ void intTimer(void)
             float zoneCap = 100.0f;
             if (zoneKind == 2 && cnt1 >= ZONE_LANE_FROM_MS && cnt1 < ZONE_LANE_TO_MS)
                 zoneCap = ZONE_LANE_MOTOR;
+            else if (zoneKind == 2 && cnt1 >= ZONE_LANE_TO_MS && cnt1 < ZONE_LCURVE_TO_MS)
+                zoneCap = ZONE_LCURVE_MOTOR;
             if (zoneKind == 1 && cnt1 >= ZONE_CRANK_FROM_MS && cnt1 < ZONE_CRANK_TO_MS)
                 zoneCap = ZONE_CRANK_MOTOR;
             if (zoneKind == 3)
