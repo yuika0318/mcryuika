@@ -202,6 +202,8 @@
 // 左レーン後のカーブ(6.9〜9.3 秒)。出力 82 で入ると左右に揺れて落ちた(実車 data0125)
 #define ZONE_LCURVE_TO_MS 9500
 #define ZONE_LCURVE_MOTOR 72
+// 右レーン後から 2 つ目の右クランクまで。出力 82 のまま入ると p23 が短く(184〜218ms)、満充電でクランクを曲がりすぎて外の線を拾った(実車 data0132, 0135)
+#define ZONE_RLANE_MOTOR 70
 #define ZONE_CRANK_FROM_MS 500
 #define ZONE_CRANK_TO_MS 7500
 #define ZONE_CRANK_MOTOR 68
@@ -1436,6 +1438,8 @@ void intTimer(void)
                 zoneCap = ZONE_LCRANK_MOTOR;
             if ((zoneKind == 2 || zoneKind == 4) && cnt1 < ZONE_RECOVER_MS)
                 zoneCap = ZONE_RECOVER_MOTOR;
+            else if (zoneKind == 4)
+                zoneCap = ZONE_RLANE_MOTOR;
             if (zoneMotor > zoneCap)
                 zoneMotor -= ZONE_SLEW;
             else if (zoneMotor < zoneCap)
