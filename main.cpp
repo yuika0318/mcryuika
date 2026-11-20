@@ -1385,7 +1385,7 @@ void intTimer(void)
                 laneCutMax = LANE_CUT_MAX_RIGHT;
                 laneMaxMs = LANE_MAX_MS_RIGHT;
                 // 強く曲げて短く切る(舵・内側モータとも強め、旋回 125ms)。以前: -11.9 / 75・62 / 160ms
-                laneHandleVal = -18.0f;
+                laneHandleVal = -17.5f;
                 laneMotorPowerLeft = 85;
                 laneMotorPowerRight = 40;
                 laneCounterMotorPowerRight = 40; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
