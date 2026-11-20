@@ -92,7 +92,7 @@
 // レーンチェンジの旋回(55)で、センターラインが見えても復帰してよくなる最短時間(ms)
 #define LANE_MIN_MS 95 // ハンドルのキープ時間。舵を大きくして短く曲げ、早く横へ出る(バーに触れないため)
 // 旋回の最長の時間(ms)。キープ時間より長くする。長いと曲げすぎる
-#define LANE_MAX_MS_RIGHT 125
+#define LANE_MAX_MS_RIGHT 150
 #define LANE_MAX_MS_LEFT 130
 // 右レーンは 53 で最低これだけ待ってから曲げ始める(ms)。切れ目を早く読むと曲げ始めが早すぎ、左の線を取った
 // (実車 data0110, 0111, 0138: 84〜85ms で失敗。data0104, 0107, 0108, 0139: 102〜119ms で成功)
@@ -1385,10 +1385,10 @@ void intTimer(void)
                 laneCutMax = LANE_CUT_MAX_RIGHT;
                 laneMaxMs = LANE_MAX_MS_RIGHT;
                 // 強く曲げて短く切る(舵・内側モータとも強め、旋回 125ms)。以前: -11.9 / 75・62 / 160ms
-                laneHandleVal = -16.0f;
-                laneMotorPowerLeft = 78;
-                laneMotorPowerRight = 52;
-                laneCounterMotorPowerRight = 52; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
+                laneHandleVal = -18.0f;
+                laneMotorPowerLeft = 85;
+                laneMotorPowerRight = 40;
+                laneCounterMotorPowerRight = 40; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
             }
             else if (lineflag_left)
             {
