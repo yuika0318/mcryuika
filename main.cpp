@@ -142,7 +142,7 @@
 #define CRANK_RIGHT_MS 400
 // クロスからクランクまで(p23)が短い = 速く入った。そのときは曲がりすぎて出口で外の線を拾った(実車 data0132, 0135: p23 184〜201ms)
 #define CRANK_FAST_P23_MS 250
-#define CRANK_RIGHT_FAST_MS 380
+#define CRANK_RIGHT_FAST_MS 390
 // 片側だけの判定でも、行全体の明るい画素数がこれ以上ならクロスとして扱う。本物のハーフは 107 以下(p52 の途中は 104 以下)
 // クロスは 2 フレームに割れて片側ずつ映ることがある(実車 data0143: 左 12・右 29・107 のあと 左 29・右 26・116)
 #define CROSS_N_MIN 108
@@ -1383,7 +1383,7 @@ void intTimer(void)
                 laneCutMax = LANE_CUT_MAX_RIGHT;
                 laneMaxMs = LANE_MAX_MS_RIGHT;
                 // 強く曲げて短く切る(舵・内側モータとも強め、旋回 125ms)。以前: -11.9 / 75・62 / 160ms
-                laneHandleVal = -14.5f;
+                laneHandleVal = -16.0f;
                 laneMotorPowerLeft = 78;
                 laneMotorPowerRight = 52;
                 laneCounterMotorPowerRight = 52; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
