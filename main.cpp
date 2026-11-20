@@ -122,6 +122,8 @@
 #define LANE_LOCK_FROM 30         // 曲がった側でこの画素より外の線をつかむ
 #define LANE_LOCK_JUMP 50         // 1 フレームでこれより離れた線には乗り換えない
 #define LANE_LOCK_GAIN 0.22f      // つかんだ線の位置で舵を決めるゲイン
+// 右クランクの出口でも線をつかんで追う。曲がりすぎるとセンターラインが画面の左端へ逃げ、偏差は縁の線との中間を指して舵がほぼ 0 になり、レーンの間を走った(実車 data0132, 0135, 0147)
+#define CRANK_LOCK_MS 1200
 #define LANE_LEFT_LESS_MAX 0.0f  // 減らす補正は使わない。線が右寄りのときに減らすと曲がる量が足りなかった(実車 data0076, 0088)
 #define LANE_LEFT_MORE_MAX 0.0f  // 増やす補正は使わない。線が左にあるときに増やすと通り越した(実車 data0044)
 // 右クランクのこの時間(ms)のあいだは、左レーンのハーフが少し欠けていても読む。左レーンは右クランクの約 2 秒後にある
@@ -142,7 +144,7 @@
 #define CRANK_RIGHT_MS 400
 // クロスからクランクまで(p23)が短い = 速く入った。そのときは曲がりすぎて出口で外の線を拾った(実車 data0132, 0135: p23 184〜201ms)
 #define CRANK_FAST_P23_MS 250
-#define CRANK_RIGHT_FAST_MS 390
+#define CRANK_RIGHT_FAST_MS 400
 // 片側だけの判定でも、行全体の明るい画素数がこれ以上ならクロスとして扱う。本物のハーフは 107 以下(p52 の途中は 104 以下)
 // クロスは 2 フレームに割れて片側ずつ映ることがある(実車 data0143: 左 12・右 29・107 のあと 左 29・右 26・116)
 #define CROSS_N_MIN 108
@@ -1476,7 +1478,7 @@ void intTimer(void)
             logSpdRef = (int)(spdRef * 10);
         }
         motor(motorSpeed, motorSpeed);
-        if ((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS && laneLocked)
+        if ((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || (zoneKind == 1 && cnt1 < CRANK_LOCK_MS)) && laneLocked)
             myHandleVal = (int)(-laneLockX * LANE_LOCK_GAIN);
         else
             myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : 0.242f);
@@ -1589,6 +1591,7 @@ void intTimer(void)
             encoder.clear();
             pattern = 11;
             zoneKind = 1;
+            laneLocked = false;
             cnt1 = 0;
             resetFlag = true;
         }
@@ -2402,7 +2405,7 @@ void createLineFlag(int rowNum)
     // lineflag_left = leftCount > crossCountThreshold / 2;
     // lineflag_right = rightCount > crossCountThreshold / 2;
     // レーン復帰の直後は、曲がった側から入ってきた線を追い続ける
-    if (pattern == 11 && (zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS)
+    if (pattern == 11 && (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || (zoneKind == 1 && cnt1 < CRANK_LOCK_MS)))
     {
         int dir = (zoneKind == 4) ? 1 : -1; // 右レーンのあとは右から、左レーンのあとは左から線が入ってくる
         int pick = 999;
@@ -2422,7 +2425,7 @@ void createLineFlag(int rowNum)
                 {
                     if (!laneLocked)
                     {
-                        if (center * dir >= LANE_LOCK_FROM && (pick == 999 || abs(center) < abs(pick)))
+                        if ((zoneKind == 1 || center * dir >= LANE_LOCK_FROM) && (pick == 999 || abs(center) < abs(pick)))
                             pick = center;
                     }
                     else
