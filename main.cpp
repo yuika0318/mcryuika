@@ -140,6 +140,9 @@
 #define CRANK_LEFT_START_EXTRA_MS 50
 // 右クランクの時間(ms)。入口の速度がほぼ 0 のときは回りが足りなかった(実車 data0030)
 #define CRANK_RIGHT_MS 400
+// クロスからクランクまで(p23)が短い = 速く入った。そのときは曲がりすぎて出口で外の線を拾った(実車 data0132, 0135: p23 184〜201ms)
+#define CRANK_FAST_P23_MS 250
+#define CRANK_RIGHT_FAST_MS 380
 // 片側だけの判定でも、行全体の明るい画素数がこれ以上ならクロスとして扱う。本物のハーフは 107 以下(p52 の途中は 104 以下)
 // クロスは 2 フレームに割れて片側ずつ映ることがある(実車 data0143: 左 12・右 29・107 のあと 左 29・右 26・116)
 #define CROSS_N_MIN 108
@@ -202,8 +205,6 @@
 // 左レーン後のカーブ(6.9〜9.3 秒)。出力 82 で入ると左右に揺れて落ちた(実車 data0125)
 #define ZONE_LCURVE_TO_MS 9500
 #define ZONE_LCURVE_MOTOR 72
-// 右レーン後から 2 つ目の右クランクまで。出力 82 のまま入ると p23 が短く(184〜218ms)、満充電でクランクを曲がりすぎて外の線を拾った(実車 data0132, 0135)
-#define ZONE_RLANE_MOTOR 70
 #define ZONE_CRANK_FROM_MS 500
 #define ZONE_CRANK_TO_MS 7500
 #define ZONE_CRANK_MOTOR 68
@@ -359,6 +360,7 @@ volatile int motorSpeed;  // モーター出力指示の変数
 volatile float spdMotor = 74.0f; // 速さの制御の出力(%)
 volatile float zoneMotor = 100.0f; // 場所のブレーキの出力の上限(%)
 volatile int zoneKind = 3;         // 0: なし、1: 右クランクのあと、2: 左レーンのあと、3: 走り始め、4: 右レーンのあと、5: 左クランクのあと
+volatile int crankRightMs = CRANK_RIGHT_MS; // 今回の右クランクの旋回時間(ms)
 volatile float spdFast = SPD_REF_INIT, spdRef = SPD_REF_INIT;      // 坂の速度制御の移動平均(速い平均・遅い平均)
 volatile int logSpdAdj = 0, logSpdFast = 0, logSpdRef = 0; // ログ専用
 // 線の明るさのしきい値の自動調整(createLineFlag)。詳しくは createLineFlag のコメント
@@ -1380,7 +1382,7 @@ void intTimer(void)
                 laneCutMin = LANE_CUT_MIN_RIGHT;
                 laneCutMax = LANE_CUT_MAX_RIGHT;
                 laneMaxMs = LANE_MAX_MS_RIGHT;
-                laneHandleVal = -11.4f;
+                laneHandleVal = -11.9f;
                 laneMotorPowerLeft = 75;
                 laneMotorPowerRight = 62;
                 laneCounterMotorPowerRight = 62; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
@@ -1438,8 +1440,6 @@ void intTimer(void)
                 zoneCap = ZONE_LCRANK_MOTOR;
             if ((zoneKind == 2 || zoneKind == 4) && cnt1 < ZONE_RECOVER_MS)
                 zoneCap = ZONE_RECOVER_MOTOR;
-            else if (zoneKind == 4)
-                zoneCap = ZONE_RLANE_MOTOR;
             if (zoneMotor > zoneCap)
                 zoneMotor -= ZONE_SLEW;
             else if (zoneMotor < zoneCap)
@@ -1546,6 +1546,7 @@ void intTimer(void)
             // 右クランクと判断
             cnt1 = 0;
             led_m(100, 0, 1, 1);
+            crankRightMs = (cnt1 < CRANK_FAST_P23_MS) ? CRANK_RIGHT_FAST_MS : CRANK_RIGHT_MS;
             handle(-23);
             motor(100, -90);
             pattern = 41;
@@ -1580,7 +1581,7 @@ void intTimer(void)
     case 41:
         // 右クランククリア処理　安定するまで少し待つ
         led_m(100, 0, 1, 1);
-        if (cnt1>= CRANK_RIGHT_MS)
+        if (cnt1 >= crankRightMs)
         {
            // while(1) motor(0, 0);
             encoder.clear();
