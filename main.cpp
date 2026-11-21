@@ -83,6 +83,8 @@
 #define LINE_DETECT_WAIT_MS 350
 // レーン復帰のあとは本物のイベントが 3 秒以上来ないので、誤検出を防ぐため長く待つ(実車 data0046: 右レーンの 1.3 秒後に偽のクロス)
 #define LINE_DETECT_WAIT_LANE_MS 2500
+// 左レーンのあと 7〜8 秒のカーブで、別の線を拾って偽のクロス・ハーフを読んだ(実車 data0154, 0156, 0166)。次の本物のクロスは 10 秒以上あと
+#define LINE_DETECT_WAIT_LLANE_MS 9000
 // 左クランクのあとも、1.2〜1.3 秒後に偽のクロスを読んだ(実車 data0105, 0118)。本物のハーフは 2.0 秒以上あと
 #define LINE_DETECT_WAIT_LCRANK_MS 1500
 // 片側だけ映った線の「行全体の明るい画素数」がこれ未満なら、ハーフではないので無視する
@@ -124,6 +126,9 @@
 #define LANE_LOCK_GAIN 0.22f      // つかんだ線の位置で舵を決めるゲイン
 // 右クランクの出口でも線をつかんで追う。曲がりすぎるとセンターラインが画面の左端へ逃げ、偏差は縁の線との中間を指して舵がほぼ 0 になり、レーンの間を走った(実車 data0132, 0135, 0147)
 #define CRANK_LOCK_MS 1200
+// 左クランクの出口でも線をつかむ。曲がったあと左端のセンターラインと右の縁が映り、偏差が中間を指して寄せきれず外へ落ちた(実車 data0164, 0165)
+// 左クランクは右寄りすぎる線(縁)をつかまない
+#define CRANK_LOCK_LEFT_MAX 45
 #define LANE_LEFT_LESS_MAX 0.0f  // 減らす補正は使わない。線が右寄りのときに減らすと曲がる量が足りなかった(実車 data0076, 0088)
 #define LANE_LEFT_MORE_MAX 0.0f  // 増やす補正は使わない。線が左にあるときに増やすと通り越した(実車 data0044)
 // 右クランクのこの時間(ms)のあいだは、左レーンのハーフが少し欠けていても読む。左レーンは右クランクの約 2 秒後にある
@@ -1336,7 +1341,7 @@ void intTimer(void)
         crankMotorPowerIN = 40;
         // 検出を始めるまでの待ち時間。900ms だと、レーンチェンジの 450ms 後に来た右クランクのクロスを見逃した
         // (実車 data0066)。待ち時間の直後 300〜900ms に偽の線は出ていなかったので、LINE_DETECT_WAIT_MS に短くした
-        if (cnt1 > ((zoneKind == 2 || zoneKind == 4) ? LINE_DETECT_WAIT_LANE_MS : ((zoneKind == 5) ? LINE_DETECT_WAIT_LCRANK_MS : LINE_DETECT_WAIT_MS)))
+        if (cnt1 > ((zoneKind == 2) ? LINE_DETECT_WAIT_LLANE_MS : (zoneKind == 4) ? LINE_DETECT_WAIT_LANE_MS : ((zoneKind == 5) ? LINE_DETECT_WAIT_LCRANK_MS : LINE_DETECT_WAIT_MS)))
         {
             if (!lineflag_cross && (((lineflag_left || lineflag_right) && logBrightTotal >= CROSS_N_MIN) ||
                                     (logLeftCount2 >= CROSS_NEAR_MIN && logRightCount2 >= CROSS_NEAR_MIN)))
@@ -1478,7 +1483,7 @@ void intTimer(void)
             logSpdRef = (int)(spdRef * 10);
         }
         motor(motorSpeed, motorSpeed);
-        if ((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || (zoneKind == 1 && cnt1 < CRANK_LOCK_MS)) && laneLocked)
+        if ((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < CRANK_LOCK_MS)) && laneLocked)
             myHandleVal = (int)(-laneLockX * LANE_LOCK_GAIN);
         else
             myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : 0.242f);
@@ -1577,6 +1582,7 @@ void intTimer(void)
             encoder.clear();
             pattern = 11;
             zoneKind = 5;
+            laneLocked = false;
             zoneMotor = ZONE_LCRANK_MOTOR;
             cnt1 = 0;
             resetFlag = true;
@@ -2405,7 +2411,7 @@ void createLineFlag(int rowNum)
     // lineflag_left = leftCount > crossCountThreshold / 2;
     // lineflag_right = rightCount > crossCountThreshold / 2;
     // レーン復帰の直後は、曲がった側から入ってきた線を追い続ける
-    if (pattern == 11 && (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || (zoneKind == 1 && cnt1 < CRANK_LOCK_MS)))
+    if (pattern == 11 && (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < CRANK_LOCK_MS)))
     {
         int dir = (zoneKind == 4) ? 1 : -1; // 右レーンのあとは右から、左レーンのあとは左から線が入ってくる
         int pick = 999;
@@ -2425,7 +2431,7 @@ void createLineFlag(int rowNum)
                 {
                     if (!laneLocked)
                     {
-                        if ((zoneKind == 1 || center * dir >= LANE_LOCK_FROM) && (pick == 999 || abs(center) < abs(pick)))
+                        if ((zoneKind == 1 || (zoneKind == 5 && center <= CRANK_LOCK_LEFT_MAX) || ((zoneKind == 2 || zoneKind == 4) && center * dir >= LANE_LOCK_FROM)) && (pick == 999 || abs(center) < abs(pick)))
                             pick = center;
                     }
                     else
