@@ -1419,9 +1419,9 @@ void intTimer(void)
                 laneMaxMs = LANE_MAX_MS_RIGHT;
                 // 強く曲げて短く切る(舵・内側モータとも強め、旋回 125ms)。以前: -11.9 / 75・62 / 160ms
                 laneHandleVal = -17.8f;
-                laneMotorPowerLeft = 85;
-                laneMotorPowerRight = 40;
-                laneCounterMotorPowerRight = 40; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
+                laneMotorPowerLeft = 82; // 旋回の左右差を少し小さく(85/40 → 82/48)。回る勢いが強く、抜けたあと線が画面を横切った(data0183, 0185)
+                laneMotorPowerRight = 48;
+                laneCounterMotorPowerRight = 48; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
             }
             else if (lineflag_left)
             {
