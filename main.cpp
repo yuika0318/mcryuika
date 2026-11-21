@@ -254,6 +254,9 @@
 // 偏差が真ん中(0)を指し、舵 0 のまま外へ出た(実車 data0186)
 #define ZONE_RLANE_CURVE_TO_MS 3200
 #define ZONE_RLANE_CURVE_MOTOR 74
+// 左レーンを抜けて 1.5〜4.7 秒の上り坂。速さの制御が上りでエンコーダが遅いと読んで出力を上限 88 まで上げ、
+// 坂の上で速すぎて下りのカーブでふらついて落ちた(実車 data0194, 0196)。上限を 88 にする前の 82 に抑える
+#define ZONE_LLANE_CLIMB_MOTOR 78 // 上り坂の加速が区間の上限に +4 まで足すので、実際は 82 まで
 #define ZONE_START_MOTOR 72     // 走り始めから最初のイベントまでの出力の上限。下りの場所がイベントから分からないので全部抑える(data0014)
 // 左クランクのあとも、出た直後は出力を抑える。80 に戻って傾いたまま加速し、外へ落ちた(実車 data0086)
 #define ZONE_LCRANK_MS 1000
@@ -1495,6 +1498,8 @@ void intTimer(void)
                 zoneCap = ZONE_RECOVER_MOTOR;
             else if (zoneKind == 4 && cnt1 < ZONE_RLANE_CURVE_TO_MS)
                 zoneCap = ZONE_RLANE_CURVE_MOTOR;
+            else if (zoneKind == 2 && cnt1 < ZONE_LANE_FROM_MS)
+                zoneCap = ZONE_LLANE_CLIMB_MOTOR;
             if (zoneMotor > zoneCap)
                 zoneMotor -= ZONE_SLEW;
             else if (zoneMotor < zoneCap)
