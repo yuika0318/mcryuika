@@ -243,6 +243,10 @@
 #define ZONE_CRANK_FROM_MS 0 // 右クランクを出てすぐ出力 68 に。0.5 秒まで 82 だと、出口すぐの左カーブ(0.5〜0.8 秒)を曲がり切れず落ちた(data0171)
 #define ZONE_CRANK_TO_MS 7500
 #define ZONE_CRANK_MOTOR 76
+// 右クランクを出て 2.6 秒までの S カーブ(1.2 秒から左、続けて右)は 72 にする。76 では大きく振られ、
+// センターラインと縁が 1 本ずつ映って舵が 0 になり外へ出た(実車 data0190)。完走した回(data0191)も振れは大きかった
+#define ZONE_CRANK_EARLY_TO_MS 2600
+#define ZONE_CRANK_EARLY_MOTOR 72
 // レーンチェンジ復帰の直後は線を取り直す間だけ遅くする。出力 80 のままだと舵が振れた(data0016)
 #define ZONE_RECOVER_MS 1500
 #define ZONE_RECOVER_MOTOR 70
@@ -1482,7 +1486,7 @@ void intTimer(void)
             else if (zoneKind == 2 && cnt1 >= ZONE_LANE_TO_MS && cnt1 < ZONE_LCURVE_TO_MS)
                 zoneCap = ZONE_LCURVE_MOTOR;
             if (zoneKind == 1 && cnt1 >= ZONE_CRANK_FROM_MS && cnt1 < ZONE_CRANK_TO_MS)
-                zoneCap = ZONE_CRANK_MOTOR;
+                zoneCap = (cnt1 < ZONE_CRANK_EARLY_TO_MS) ? ZONE_CRANK_EARLY_MOTOR : ZONE_CRANK_MOTOR;
             if (zoneKind == 3)
                 zoneCap = ZONE_START_MOTOR;
             if (zoneKind == 5 && cnt1 < ZONE_LCRANK_MS)
@@ -1654,7 +1658,7 @@ void intTimer(void)
             pattern = 11;
             zoneKind = 1;
             laneLocked = false;
-            zoneMotor = ZONE_CRANK_MOTOR;
+            zoneMotor = ZONE_CRANK_EARLY_MOTOR;
             cnt1 = 0;
             resetFlag = true;
         }
