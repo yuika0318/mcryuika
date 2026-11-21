@@ -230,7 +230,7 @@
 #define SPD_UP_GAIN 5.0f
 #define SPD_UP_MAX 16
 #define SPD_UP_HANDLE_MAX 4      // 舵がこれ以下(ほぼ直線)のときだけ足す。カーブで足すと曲がり切れず線を外した(実車 data0045: 出力 88)
-#define SPD_UP_MOTOR_MAX 85      // 足したあとの出力の上限(%)。通常の上限と同じにして、平地で出しすぎないようにする(data0057〜0061)
+#define SPD_UP_MOTOR_MAX 88      // 足したあとの出力の上限(%)。通常の上限と同じにして、平地で出しすぎないようにする(data0057〜0061)
 #define SPD_UP_OVER_ZONE 4       // 場所のブレーキの区間では、その上限からこれだけまで足してよい
 // 場所のブレーキ。エンコーダは下り坂でも 16〜17 で頭打ちになる走りがある(data0007)ので、イベントからの時間で出力を抑える
 // 下りは左レーン復帰の 5〜6.5 秒後、落ちたカーブは右クランクの 5〜5.5 秒後(data0120〜0164 で 35 以上を読んだ場所)
@@ -242,7 +242,7 @@
 #define ZONE_LCURVE_MOTOR 62 // 72 では外へふくらんで落ちた(data0160)
 #define ZONE_CRANK_FROM_MS 0 // 右クランクを出てすぐ出力 68 に。0.5 秒まで 82 だと、出口すぐの左カーブ(0.5〜0.8 秒)を曲がり切れず落ちた(data0171)
 #define ZONE_CRANK_TO_MS 7500
-#define ZONE_CRANK_MOTOR 72
+#define ZONE_CRANK_MOTOR 76
 // レーンチェンジ復帰の直後は線を取り直す間だけ遅くする。出力 80 のままだと舵が振れた(data0016)
 #define ZONE_RECOVER_MS 1500
 #define ZONE_RECOVER_MOTOR 70
@@ -263,7 +263,7 @@
 #define ZONE_BRAKE_MIN 50.0f     // 出力の下限(%)
 #define SPD_BRAKE_ENC 33         // 下り坂のブレーキ: エンコーダの実値がこれを超えたら強く下げる。35 だとカーブで 34 のまま入らず線を外した(data0161)
 #define SPD_BRAKE_RATE 0.03f     // 超えた 1 につき、1ms に下げる出力(%)
-#define SPD_MOTOR_MAX 85         // 出力の上限(%)。86 だと速すぎてカーブで線を外した(data0145)
+#define SPD_MOTOR_MAX 88         // 出力の上限(%)。86 だと速すぎてカーブで線を外した(data0145)
 
 //------------------------------------------------------------------//
 // Constructor
