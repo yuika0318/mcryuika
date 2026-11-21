@@ -107,7 +107,7 @@
 // 切れ目を遠くの行で読み、読んでから左右別の時間だけ待って曲げる(曲げ始めの場所を待ち時間で直接決める)
 // 舵を強くした(右 -17.8 / 左 16.5)ので、近くの行で読んでからでは曲げ始めが遅く、出口の結束バンドに寄った(動画 DATA167)
 #define LANE_CUT_ROW 22           // 53 で切れ目を読む中心線の行(小さいほど遠く)。以前は 28
-#define LANE_TURN_DELAY_RIGHT 0   // 切れ目を読んでから右へ曲げ始めるまで(ms)。速くしたら曲がりがふくらみ、出口の結束バンドに左前輪が近づいた(動画 DATA201)
+#define LANE_TURN_DELAY_RIGHT 5   // 切れ目を読んでから右へ曲げ始めるまで(ms)。10 では出口の結束バンドに左前輪が近づき(DATA201)、0 では抜けたあと線が -64 まで振れて怖かった(data0204)
 #define LANE_TURN_DELAY_LEFT 0    // 切れ目を読んでから左へ曲げ始めるまで(ms)
 #define LANE_CUT_GUARD_MS 45 // 53 に入ってすぐは切れ目を読まない(ms)。20 では左レーンで 17ms に早読みして曲げすぎた(data0170)。ふつうは 66〜84ms で読む
 #define LANE_CUT_FALLBACK_RIGHT 90 // 切れ目を読めなくても、53 でこの時間がすぎたら曲げる(ms)
@@ -240,10 +240,10 @@
 // 下りは左レーン復帰の 5〜6.5 秒後、落ちたカーブは右クランクの 5〜5.5 秒後(data0120〜0164 で 35 以上を読んだ場所)
 #define ZONE_LANE_FROM_MS 4700
 #define ZONE_LANE_TO_MS 6700
-#define ZONE_LANE_MOTOR 66
+#define ZONE_LANE_MOTOR 70
 // 左レーン後のカーブ(6.9〜9.3 秒)。出力 82 で入ると左右に揺れて落ちた(実車 data0125)
 #define ZONE_LCURVE_TO_MS 9500
-#define ZONE_LCURVE_MOTOR 66 // 72 では外へふくらんで落ちた(data0160)
+#define ZONE_LCURVE_MOTOR 70 // 72 では外へふくらんで落ちた(data0160)
 #define ZONE_CRANK_FROM_MS 0 // 右クランクを出てすぐ出力 68 に。0.5 秒まで 82 だと、出口すぐの左カーブ(0.5〜0.8 秒)を曲がり切れず落ちた(data0171)
 #define ZONE_CRANK_TO_MS 7500
 #define ZONE_CRANK_MOTOR 80 // D を入れたので再挑戦(D なしの 80 では右クランク 4〜6 秒後のカーブで落ちた: data0199, 0200)
