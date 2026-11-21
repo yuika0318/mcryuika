@@ -155,6 +155,14 @@
 #define CRANK_LEFT_MS 400
 // 走り始めの区間で来た左クランクは、速度が出ていなくて回り切れないので長くする(実車 data0083: 走り出して 4.8 秒で落ちた)
 #define CRANK_LEFT_START_EXTRA_MS 50
+// クランクの回し終わりをカメラで決める。400ms 決め打ちでは、入る速さや電池で曲がる量がばらつき、
+// 回し終わりの新しい線の位置が +30〜+73(右クランク)と大きくばらついた(実車 data0130〜0176)
+// 曲がった側の端から新しい線が入ってきて(右クランクなら +60 以上)、真ん中寄りまで来たら(+40 以下)回すのをやめる
+#define CRANK_END_SEEN 60         // 新しい線が入ってきたとみなす位置(曲がった側の端)
+#define CRANK_END_X 40            // ここまで来たら回すのをやめる位置
+#define CRANK_END_FROM_MS 250     // 回し始めてからこの時間(ms)より前は見ない
+#define CRANK_END_MIN_MS 330      // これより早くはやめない(ms)
+#define CRANK_END_EXTEND_MS 60    // 線が来なくても、決め打ちの時間にこれだけ足したらやめる(ms)
 // 右クランクの時間(ms)。入口の速度がほぼ 0 のときは回りが足りなかった(実車 data0030)
 #define CRANK_RIGHT_MS 400
 // クロスからクランクまで(p23)が短い = 速く入った。そのときは曲がりすぎて出口で外の線を拾った(実車 data0132, 0135: p23 184〜201ms)
@@ -413,6 +421,8 @@ volatile int laneCutMin = 0; // 53 で曲げ始めるまでの最低の待ち時
 volatile int laneLockX = 0;       // 復帰後に追っている線の位置(画像の中心から、右が正)
 volatile bool laneLocked = false; // 線をつかんだら true
 volatile int crankLeftMs = CRANK_LEFT_MS; // 今回の左クランクの時間(ms)
+volatile bool crankNewSeen = false;  // クランク中に新しい線が曲がった側の端から入ってきた
+volatile bool crankEndReady = false; // 新しい線が真ん中寄りまで来た(回すのをやめてよい)
 volatile float laneTurnHandle = 0.0f; // 実際に切る舵(補正後)
 volatile int lanePos[4] = {0, 0, 0, 0}; // 52・53 の線の位置(新しい順。画像の中心から、右が正)
 volatile int crankCandTime = -1; // 23 で左クランクの候補を見つけた時刻(cnt1)。-1 はなし
@@ -1559,6 +1569,8 @@ void intTimer(void)
         
             crankLeftMs = (zoneKind == 3) ? (CRANK_LEFT_MS + CRANK_LEFT_START_EXTRA_MS) : CRANK_LEFT_MS;
             motor(-100, 100);
+            crankNewSeen = false;
+            crankEndReady = false;
             pattern = 31;
             encoder.clear();
             break;
@@ -1572,6 +1584,8 @@ void intTimer(void)
             crankRightMs = (cnt1 < CRANK_FAST_P23_MS) ? CRANK_RIGHT_FAST_MS : CRANK_RIGHT_MS;
             handle(-23);
             motor(100, -90);
+            crankNewSeen = false;
+            crankEndReady = false;
             pattern = 41;
             encoder.clear();
             break;
@@ -1590,7 +1604,7 @@ void intTimer(void)
 
         led_m(100, 1, 0, 1);
         // 左クランクは出口の偏差が +36〜+64 と曲がり不足が続いたため(data0049, 0059, 0062, 0073)、410ms から 460ms に延ばした
-        if (cnt1>= crankLeftMs)
+        if ((cnt1 >= CRANK_END_MIN_MS && crankEndReady) || cnt1 >= crankLeftMs + CRANK_END_EXTEND_MS)
         {
             //while(1) motor(0, 0);
             encoder.clear();
@@ -1605,7 +1619,7 @@ void intTimer(void)
     case 41:
         // 右クランククリア処理　安定するまで少し待つ
         led_m(100, 0, 1, 1);
-        if (cnt1 >= crankRightMs)
+        if ((cnt1 >= CRANK_END_MIN_MS && crankEndReady) || cnt1 >= crankRightMs + CRANK_END_EXTEND_MS)
         {
            // while(1) motor(0, 0);
             encoder.clear();
@@ -2429,6 +2443,51 @@ void createLineFlag(int rowNum)
     }
     // lineflag_left = leftCount > crossCountThreshold / 2;
     // lineflag_right = rightCount > crossCountThreshold / 2;
+    // クランク中は、曲がった側の端から入ってくる新しい線の位置を見て、回し終わりを決める
+    if ((pattern == 31 || pattern == 41) && cnt1 >= CRANK_END_FROM_MS)
+    {
+        int minC = 999;
+        int maxC = -999;
+        int x = 0;
+        while (x < IMAGE_WIDTH)
+        {
+            if (getImage(x, LANE_ROW_SCAN) > brightnessThreshold)
+            {
+                int start = x;
+                while (x < IMAGE_WIDTH && getImage(x, LANE_ROW_SCAN) > brightnessThreshold)
+                {
+                    x++;
+                }
+                int width = x - start;
+                int center = (start + x) / 2 - IMAGE_CENTER;
+                if (width >= 8 && width <= 70)
+                {
+                    if (center < minC)
+                        minC = center;
+                    if (center > maxC)
+                        maxC = center;
+                }
+            }
+            else
+            {
+                x++;
+            }
+        }
+        if (pattern == 41 && maxC != -999)
+        {
+            if (maxC >= CRANK_END_SEEN)
+                crankNewSeen = true;
+            else if (crankNewSeen && maxC <= CRANK_END_X)
+                crankEndReady = true;
+        }
+        if (pattern == 31 && minC != 999)
+        {
+            if (minC <= -CRANK_END_SEEN)
+                crankNewSeen = true;
+            else if (crankNewSeen && minC >= -CRANK_END_X)
+                crankEndReady = true;
+        }
+    }
     // レーン復帰の直後は、曲がった側から入ってきた線を追い続ける
     if (pattern == 11 && (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < CRANK_LOCK_MS)))
     {
