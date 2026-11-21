@@ -139,6 +139,12 @@
 // 近くの行(60)では旋回が終わってから 0.1 秒後にしか見えず、そのあいだに曲がりすぎて線が画面を横切った(実車 data0178, 0180, 0181)
 #define LANE_TURN_SCAN_ROW 32     // 旋回中に新しい線を探す行(小さいほど遠く)。40 では旋回中に線が一度も映らなかった(data0182)
 #define LANE_TURN_SEEN 50         // この位置より曲がった側の端にある線を、新しい線とみなす
+// レーン後に線を追う舵に、線の動き(1 フレーム)で早めに戻す項を足す。位置のゲイン 0.22 は変えない
+// (以前は位置のゲインまで 0.16 に下げて戻す力が足りず落ちた: data0173, 0174)
+// 位置だけだと線が画面を横切り切るまで反対へ切らず、端に張り付いてから逆へ大きく振れた(実車 data0187: +72 → -65 → +73)
+#define LANE_LOCK_D 0.6f          // 1 フレームの線の動きに掛けるゲイン(レーン後)
+#define LANE_LOCK_D_MAX 30        // 線の動きの上限(乗り換えたときの跳びを抑える)
+#define LANE_LOCK_HANDLE_LIM 20   // レーン後に線を追うときの舵の上限
 #define CRANK_LOCK_MS 1200
 // 左クランクの出口でも線をつかむ。曲がったあと左端のセンターラインと右の縁が映り、偏差が中間を指して寄せきれず外へ落ちた(実車 data0164, 0165)
 // 左クランクは右寄りすぎる線(縁)をつかまない
@@ -428,6 +434,7 @@ volatile bool laneTurnSeen = false; // 旋回中に遠くの行で新しい線�
 volatile bool laneLost = false; // レーンチェンジ中、手前の行のセンターラインがいったん切れたら true
 volatile int laneCutMin = 0; // 53 で曲げ始めるまでの最低の待ち時間(ms)
 volatile int laneLockX = 0;       // 復帰後に追っている線の位置(画像の中心から、右が正)
+volatile int laneLockD = 0;        // 追っている線の 1 フレームの動き(右が正)
 volatile bool laneLocked = false; // 線をつかんだら true
 volatile int crankLeftMs = CRANK_LEFT_MS; // 今回の左クランクの時間(ms)
 volatile bool crankNewSeen = false;  // クランク中に新しい線が曲がった側の端から入ってきた
@@ -1519,7 +1526,17 @@ void intTimer(void)
         }
         motor(motorSpeed, motorSpeed);
         if ((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < CRANK_LOCK_MS)) && laneLocked)
+        {
             myHandleVal = (int)(-laneLockX * LANE_LOCK_GAIN);
+            if (zoneKind == 2 || zoneKind == 4)
+            {
+                myHandleVal = (int)(-(laneLockX * LANE_LOCK_GAIN + laneLockD * LANE_LOCK_D));
+                if (myHandleVal > LANE_LOCK_HANDLE_LIM)
+                    myHandleVal = LANE_LOCK_HANDLE_LIM;
+                if (myHandleVal < -LANE_LOCK_HANDLE_LIM)
+                    myHandleVal = -LANE_LOCK_HANDLE_LIM;
+            }
+        }
         else
             myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : 0.242f);
         handle(myHandleVal);
@@ -2579,8 +2596,18 @@ void createLineFlag(int rowNum)
         }
         if (pick != 999)
         {
+            int dd = laneLocked ? (pick - laneLockX) : 0;
+            if (dd > LANE_LOCK_D_MAX)
+                dd = LANE_LOCK_D_MAX;
+            if (dd < -LANE_LOCK_D_MAX)
+                dd = -LANE_LOCK_D_MAX;
+            laneLockD = dd;
             laneLockX = pick;
             laneLocked = true;
+        }
+        else
+        {
+            laneLockD = 0;
         }
     }
     // 52・53 では線の位置を記録する。曲げ始めのハンドルの補正に使う
