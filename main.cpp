@@ -81,6 +81,8 @@
 // 線の明るさのしきい値の自動調整
 // 通常トレースで線の検出を始めるまでの待ち時間(ms)。クランク・レーンチェンジ直後の偽の線を避ける
 #define LINE_DETECT_WAIT_MS 350
+// 右クランクのあと 1.0 秒で、コースを外れかけて偽のハーフを読んだ(実車 data0171)。本物のハーフは 1.7 秒以上あと
+#define LINE_DETECT_WAIT_RCRANK_MS 1200
 // レーン復帰のあとは本物のイベントが 3 秒以上来ないので、誤検出を防ぐため長く待つ(実車 data0046: 右レーンの 1.3 秒後に偽のクロス)
 #define LINE_DETECT_WAIT_LANE_MS 2500
 // 左レーンのあと 7〜8 秒のカーブで、別の線を拾って偽のクロス・ハーフを読んだ(実車 data0154, 0156, 0166)。次の本物のクロスは 10 秒以上あと
@@ -220,7 +222,7 @@
 // 左レーン後のカーブ(6.9〜9.3 秒)。出力 82 で入ると左右に揺れて落ちた(実車 data0125)
 #define ZONE_LCURVE_TO_MS 9500
 #define ZONE_LCURVE_MOTOR 62 // 72 では外へふくらんで落ちた(data0160)
-#define ZONE_CRANK_FROM_MS 500 // 3000 にしたら右クランク 1.2 秒後の左カーブに出力 82 で入って外れた(data0161, 0162)
+#define ZONE_CRANK_FROM_MS 0 // 右クランクを出てすぐ出力 68 に。0.5 秒まで 82 だと、出口すぐの左カーブ(0.5〜0.8 秒)を曲がり切れず落ちた(data0171)
 #define ZONE_CRANK_TO_MS 7500
 #define ZONE_CRANK_MOTOR 68
 // レーンチェンジ復帰の直後は線を取り直す間だけ遅くする。出力 80 のままだと舵が振れた(data0016)
@@ -1351,7 +1353,7 @@ void intTimer(void)
         crankMotorPowerIN = 40;
         // 検出を始めるまでの待ち時間。900ms だと、レーンチェンジの 450ms 後に来た右クランクのクロスを見逃した
         // (実車 data0066)。待ち時間の直後 300〜900ms に偽の線は出ていなかったので、LINE_DETECT_WAIT_MS に短くした
-        if (cnt1 > ((zoneKind == 2) ? LINE_DETECT_WAIT_LLANE_MS : (zoneKind == 4) ? LINE_DETECT_WAIT_LANE_MS : ((zoneKind == 5) ? LINE_DETECT_WAIT_LCRANK_MS : LINE_DETECT_WAIT_MS)))
+        if (cnt1 > ((zoneKind == 2) ? LINE_DETECT_WAIT_LLANE_MS : (zoneKind == 4) ? LINE_DETECT_WAIT_LANE_MS : ((zoneKind == 5) ? LINE_DETECT_WAIT_LCRANK_MS : (zoneKind == 1) ? LINE_DETECT_WAIT_RCRANK_MS : LINE_DETECT_WAIT_MS)))
         {
             if (!lineflag_cross && (((lineflag_left || lineflag_right) && logBrightTotal >= CROSS_N_MIN) ||
                                     (logLeftCount2 >= CROSS_NEAR_MIN && logRightCount2 >= CROSS_NEAR_MIN)))
@@ -1610,6 +1612,7 @@ void intTimer(void)
             pattern = 11;
             zoneKind = 1;
             laneLocked = false;
+            zoneMotor = ZONE_CRANK_MOTOR;
             cnt1 = 0;
             resetFlag = true;
         }
