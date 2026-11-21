@@ -107,7 +107,7 @@
 // 切れ目を遠くの行で読み、読んでから左右別の時間だけ待って曲げる(曲げ始めの場所を待ち時間で直接決める)
 // 舵を強くした(右 -17.8 / 左 16.5)ので、近くの行で読んでからでは曲げ始めが遅く、出口の結束バンドに寄った(動画 DATA167)
 #define LANE_CUT_ROW 22           // 53 で切れ目を読む中心線の行(小さいほど遠く)。以前は 28
-#define LANE_TURN_DELAY_RIGHT 10  // 切れ目を読んでから右へ曲げ始めるまで(ms)
+#define LANE_TURN_DELAY_RIGHT 0   // 切れ目を読んでから右へ曲げ始めるまで(ms)。速くしたら曲がりがふくらみ、出口の結束バンドに左前輪が近づいた(動画 DATA201)
 #define LANE_TURN_DELAY_LEFT 0    // 切れ目を読んでから左へ曲げ始めるまで(ms)
 #define LANE_CUT_GUARD_MS 45 // 53 に入ってすぐは切れ目を読まない(ms)。20 では左レーンで 17ms に早読みして曲げすぎた(data0170)。ふつうは 66〜84ms で読む
 #define LANE_CUT_FALLBACK_RIGHT 90 // 切れ目を読めなくても、53 でこの時間がすぎたら曲げる(ms)
@@ -145,6 +145,10 @@
 #define LANE_LOCK_D 0.6f          // 1 フレームの線の動きに掛けるゲイン(レーン後)
 #define LANE_LOCK_D_MAX 30        // 線の動きの上限(乗り換えたときの跳びを抑える)
 #define LANE_LOCK_HANDLE_LIM 20   // レーン後に線を追うときの舵の上限
+// 通常トレースに D(偏差の動きで早めに戻す)を足す。P(0.242)はそのまま。速くすると P だけでは戻しが遅れ、
+// カーブの出口で振れて線を見失った(実車 data0199, 0200)。レーン後の追い方に D を足したら振れが減った(data0188)
+#define TRACE_D 0.4f              // 1 フレームの偏差の動きに掛けるゲイン
+#define TRACE_D_MAX 15            // 偏差の動きの上限(ノイズの跳びを抑える。ふだんの動きは 9 割が 5 以下: data0201)
 #define CRANK_LOCK_MS 1200
 // 左クランクの出口でも線をつかむ。曲がったあと左端のセンターラインと右の縁が映り、偏差が中間を指して寄せきれず外へ落ちた(実車 data0164, 0165)
 // 左クランクは右寄りすぎる線(縁)をつかまない
@@ -437,6 +441,7 @@ volatile bool lineflag_cross = false;
 
 volatile signed int allDeviation[IMAGE_HEIGHT];
 volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う、23 行目の偏差の直近 3 フレームの中央値
+volatile signed int deviationD23 = 0; // 23 行目の偏差の 1 フレームの動き(通常トレースの D に使う)
 volatile bool laneTurnSeen = false; // 旋回中に遠くの行で新しい線を見つけた
 volatile bool laneLost = false; // レーンチェンジ中、手前の行のセンターラインがいったん切れたら true
 volatile int laneCutMin = 0; // 53 で曲げ始めるまでの最低の待ち時間(ms)
@@ -1547,7 +1552,7 @@ void intTimer(void)
             }
         }
         else
-            myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : 0.242f);
+            myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : 0.242f) + deviationD23 * TRACE_D;
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= 1120 * 200)
@@ -3096,6 +3101,14 @@ void edgeTracerArrey(void)//偏差(allDivisionを作成する関数
         int lo = (a < b) ? a : b;
         int hi = (a < b) ? b : a;
         int median = (c < lo) ? lo : ((c > hi) ? hi : c);
+        {
+            int dd = median - deviationMedian23;
+            if (dd > TRACE_D_MAX)
+                dd = TRACE_D_MAX;
+            if (dd < -TRACE_D_MAX)
+                dd = -TRACE_D_MAX;
+            deviationD23 = dd;
+        }
         deviationMedian23 = median;
     }
 
