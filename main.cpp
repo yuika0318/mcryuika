@@ -96,7 +96,7 @@
 // レーンチェンジの旋回(55)で、センターラインが見えても復帰してよくなる最短時間(ms)
 #define LANE_MIN_MS 95 // ハンドルのキープ時間。舵を大きくして短く曲げ、早く横へ出る(バーに触れないため)
 // 旋回の最長の時間(ms)。キープ時間より長くする。長いと曲げすぎる
-#define LANE_MAX_MS_RIGHT 120 // 135 では曲がりすぎ、抜けたあと線が画面を横切って大きく振れた(data0183)
+#define LANE_MAX_MS_RIGHT 135
 #define LANE_MAX_MS_LEFT 150
 // 右レーンは 53 で最低これだけ待ってから曲げ始める(ms)。切れ目を早く読むと曲げ始めが早すぎ、左の線を取った
 // (実車 data0110, 0111, 0138: 84〜85ms で失敗。data0104, 0107, 0108, 0139: 102〜119ms で成功)
@@ -240,6 +240,10 @@
 // レーンチェンジ復帰の直後は線を取り直す間だけ遅くする。出力 80 のままだと舵が振れた(data0016)
 #define ZONE_RECOVER_MS 1500
 #define ZONE_RECOVER_MOTOR 70
+// 右レーンを抜けて 1.5〜3.2 秒の S カーブ。出力 82 で大きく振られ、センターラインとコースの縁が 1 本ずつ映って
+// 偏差が真ん中(0)を指し、舵 0 のまま外へ出た(実車 data0186)
+#define ZONE_RLANE_CURVE_TO_MS 3200
+#define ZONE_RLANE_CURVE_MOTOR 74
 #define ZONE_START_MOTOR 72     // 走り始めから最初のイベントまでの出力の上限。下りの場所がイベントから分からないので全部抑える(data0014)
 // 左クランクのあとも、出た直後は出力を抑える。80 に戻って傾いたまま加速し、外へ落ちた(実車 data0086)
 #define ZONE_LCRANK_MS 1000
@@ -1419,9 +1423,9 @@ void intTimer(void)
                 laneMaxMs = LANE_MAX_MS_RIGHT;
                 // 強く曲げて短く切る(舵・内側モータとも強め、旋回 125ms)。以前: -11.9 / 75・62 / 160ms
                 laneHandleVal = -17.8f;
-                laneMotorPowerLeft = 82; // 旋回の左右差を少し小さく(85/40 → 82/48)。回る勢いが強く、抜けたあと線が画面を横切った(data0183, 0185)
-                laneMotorPowerRight = 48;
-                laneCounterMotorPowerRight = 48; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
+                laneMotorPowerLeft = 85;
+                laneMotorPowerRight = 40;
+                laneCounterMotorPowerRight = 40; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
             }
             else if (lineflag_left)
             {
@@ -1478,6 +1482,8 @@ void intTimer(void)
                 zoneCap = ZONE_LCRANK_MOTOR;
             if ((zoneKind == 2 || zoneKind == 4) && cnt1 < ZONE_RECOVER_MS)
                 zoneCap = ZONE_RECOVER_MOTOR;
+            else if (zoneKind == 4 && cnt1 < ZONE_RLANE_CURVE_TO_MS)
+                zoneCap = ZONE_RLANE_CURVE_MOTOR;
             if (zoneMotor > zoneCap)
                 zoneMotor -= ZONE_SLEW;
             else if (zoneMotor < zoneCap)
