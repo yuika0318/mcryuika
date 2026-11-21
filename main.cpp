@@ -242,7 +242,7 @@
 #define ZONE_LCURVE_MOTOR 62 // 72 では外へふくらんで落ちた(data0160)
 #define ZONE_CRANK_FROM_MS 0 // 右クランクを出てすぐ出力 68 に。0.5 秒まで 82 だと、出口すぐの左カーブ(0.5〜0.8 秒)を曲がり切れず落ちた(data0171)
 #define ZONE_CRANK_TO_MS 7500
-#define ZONE_CRANK_MOTOR 68
+#define ZONE_CRANK_MOTOR 72
 // レーンチェンジ復帰の直後は線を取り直す間だけ遅くする。出力 80 のままだと舵が振れた(data0016)
 #define ZONE_RECOVER_MS 1500
 #define ZONE_RECOVER_MOTOR 70
