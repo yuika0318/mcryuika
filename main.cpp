@@ -149,6 +149,13 @@
 // カーブの出口で振れて線を見失った(実車 data0199, 0200)。レーン後の追い方に D を足したら振れが減った(data0188)
 #define TRACE_D 0.4f              // 1 フレームの偏差の動きに掛けるゲイン
 #define TRACE_D_MAX 6             // 偏差の動きの上限。15 では 23 行目の単発の跳び(線は動いていないのに 8→29)で舵が -10 蹴られ、左ハーフの手前で車がずれてクロスと読んだ(data0202)。ふだんの動きは 9 割が 5 以下
+// カーブの曲がり具合(23 行目の偏差の大きさ)に合わせて出力の上限を下げる。場所や時間で決めた上限では、電池や速さで
+// 同じカーブでも曲がり切れたり外れたりした(実車 data0199, 0200, 0208)。直線(偏差が小さい)では上限 92 のまま速く走る
+// 上限 = CURVE_TOP - CURVE_K × |偏差|。偏差が増えたらすぐ下げ、減ったら CURVE_RELEASE ずつゆっくり戻す
+#define CURVE_TOP 92.0f
+#define CURVE_K 0.4f              // 偏差 40(ふつうのカーブ)で 76、偏差 50 で 72
+#define CURVE_MIN 64.0f
+#define CURVE_RELEASE 0.03f       // 1ms に戻す出力(%)
 #define CRANK_LOCK_MS 1200
 // 左クランクの出口でも線をつかむ。曲がったあと左端のセンターラインと右の縁が映り、偏差が中間を指して寄せきれず外へ落ちた(実車 data0164, 0165)
 // 左クランクは右寄りすぎる線(縁)をつかまない
@@ -175,6 +182,7 @@
 #define CRANK_END_SEEN 60         // 新しい線が入ってきたとみなす位置(曲がった側の端)
 #define CRANK_END_X 40            // ここまで来たら回すのをやめる位置
 #define CRANK_END_FROM_MS 250     // 回し始めてからこの時間(ms)より前は見ない
+#define CRANK_END_MIN_LEFT_MS 370 // 左クランクはこれより早くやめない。速く入ると 334ms でやめて曲がり足りず外へ落ちた(data0207)
 #define CRANK_END_MIN_MS 330      // これより早くはやめない(ms)
 #define CRANK_END_EXTEND_MS 60    // 線が来なくても、決め打ちの時間にこれだけ足したらやめる(ms)
 // 右クランクの時間(ms)。入口の速度がほぼ 0 のときは回りが足りなかった(実車 data0030)
@@ -441,6 +449,7 @@ volatile bool lineflag_cross = false;
 
 volatile signed int allDeviation[IMAGE_HEIGHT];
 volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う、23 行目の偏差の直近 3 フレームの中央値
+volatile float curveCap = 92.0f;   // カーブの曲がり具合で決めた出力の上限
 volatile signed int deviationD23 = 0; // 23 行目の偏差の 1 フレームの動き(通常トレースの D に使う)
 volatile bool laneTurnSeen = false; // 旋回中に遠くの行で新しい線を見つけた
 volatile bool laneLost = false; // レーンチェンジ中、手前の行のセンターラインがいったん切れたら true
@@ -1518,6 +1527,21 @@ void intTimer(void)
                     zoneMotor = ZONE_BRAKE_MIN;
             }
             motorSpeed = (int)((spdMotor < zoneMotor) ? spdMotor : zoneMotor);
+            {
+                float target = CURVE_TOP - CURVE_K * abs(deviationMedian23);
+                if (target < CURVE_MIN)
+                    target = CURVE_MIN;
+                if (target < curveCap)
+                    curveCap = target;
+                else
+                {
+                    curveCap += CURVE_RELEASE;
+                    if (curveCap > target)
+                        curveCap = target;
+                }
+                if (motorSpeed > (int)curveCap)
+                    motorSpeed = (int)curveCap;
+            }
             float upTh = spdRef * SPD_UP_RATIO;
             if (spdFast < upTh && abs(msd_handle) <= SPD_UP_HANDLE_MAX)
             {
@@ -1646,7 +1670,7 @@ void intTimer(void)
 
         led_m(100, 1, 0, 1);
         // 左クランクは出口の偏差が +36〜+64 と曲がり不足が続いたため(data0049, 0059, 0062, 0073)、410ms から 460ms に延ばした
-        if ((cnt1 >= CRANK_END_MIN_MS && crankEndReady) || cnt1 >= crankLeftMs + CRANK_END_EXTEND_MS)
+        if ((cnt1 >= CRANK_END_MIN_LEFT_MS && crankEndReady) || cnt1 >= crankLeftMs + CRANK_END_EXTEND_MS)
         {
             //while(1) motor(0, 0);
             encoder.clear();
