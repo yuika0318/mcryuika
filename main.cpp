@@ -99,7 +99,7 @@
 #define LANE_CUT_MIN_RIGHT 100
 // 右レーンは 53 でこの時間(ms)がすぎたら、切れ目を読めなくても曲げ始める。読むのが遅い回は曲がり始めがばらついた(100〜134ms)
 #define LANE_CUT_MAX_RIGHT 110
-#define LANE_CUT_MAX_LEFT 70
+#define LANE_CUT_MAX_LEFT 90 // 舵を強くしたら(16.5)、入口の角で左前輪が目印に触れた(動画 1121_0928)
 // 右レーンのハンドルの補正。曲げ始めの直前に線が右へ動いていると車は左を向いていて足りず(18〜22)、線がすでに左にあると曲げすぎる(-4〜-8)
 // 右レーン 31 回の集計より。固定の値ではどちらかが失敗するので、走りごとに補正する
 #define LANE_ROW_SCAN 60          // 線の位置を見る行
@@ -207,7 +207,7 @@
 // 左レーン後のカーブ(6.9〜9.3 秒)。出力 82 で入ると左右に揺れて落ちた(実車 data0125)
 #define ZONE_LCURVE_TO_MS 9500
 #define ZONE_LCURVE_MOTOR 72
-#define ZONE_CRANK_FROM_MS 500
+#define ZONE_CRANK_FROM_MS 3000 // 右クランク後 0.75 秒ほどから登り。出力 68〜72 では電池が弱いと登れず止まった(data0151, 0157)
 #define ZONE_CRANK_TO_MS 7500
 #define ZONE_CRANK_MOTOR 68
 // レーンチェンジ復帰の直後は線を取り直す間だけ遅くする。出力 80 のままだと舵が振れた(data0016)
