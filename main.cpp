@@ -253,18 +253,18 @@
 #define ZONE_CRANK_EARLY_MOTOR 72
 // レーンチェンジ復帰の直後は線を取り直す間だけ遅くする。出力 80 のままだと舵が振れた(data0016)
 #define ZONE_RECOVER_MS 1500
-#define ZONE_RECOVER_MOTOR 70
+#define ZONE_RECOVER_MOTOR 74
 // 右レーンを抜けて 1.5〜3.2 秒の S カーブ。出力 82 で大きく振られ、センターラインとコースの縁が 1 本ずつ映って
 // 偏差が真ん中(0)を指し、舵 0 のまま外へ出た(実車 data0186)
 #define ZONE_RLANE_CURVE_TO_MS 3200
-#define ZONE_RLANE_CURVE_MOTOR 74
+#define ZONE_RLANE_CURVE_MOTOR 78
 // 左レーンを抜けて 1.5〜4.7 秒の上り坂。速さの制御が上りでエンコーダが遅いと読んで出力を上限 88 まで上げ、
 // 坂の上で速すぎて下りのカーブでふらついて落ちた(実車 data0194, 0196)。上限を 88 にする前の 82 に抑える
 #define ZONE_LLANE_CLIMB_MOTOR 78 // 上り坂の加速が区間の上限に +4 まで足すので、実際は 82 まで
-#define ZONE_START_MOTOR 72     // 走り始めから最初のイベントまでの出力の上限。下りの場所がイベントから分からないので全部抑える(data0014)
+#define ZONE_START_MOTOR 76     // 走り始めから最初のイベントまでの出力の上限。下りの場所がイベントから分からないので全部抑える(data0014)
 // 左クランクのあとも、出た直後は出力を抑える。80 に戻って傾いたまま加速し、外へ落ちた(実車 data0086)
 #define ZONE_LCRANK_MS 1000
-#define ZONE_LCRANK_MOTOR 70
+#define ZONE_LCRANK_MOTOR 74
 // 走り始めの区間の右レーンは遅いので、同じ時間でも曲がりすぎる。ハンドルをさらに減らす(実車 data0087)
 #define LANE_RIGHT_START_LESS 1.0f
 #define ZONE_SLEW 0.1f           // 1ms に変える出力(%)
@@ -274,7 +274,7 @@
 #define ZONE_BRAKE_MIN 50.0f     // 出力の下限(%)
 #define SPD_BRAKE_ENC 33         // 下り坂のブレーキ: エンコーダの実値がこれを超えたら強く下げる。35 だとカーブで 34 のまま入らず線を外した(data0161)
 #define SPD_BRAKE_RATE 0.03f     // 超えた 1 につき、1ms に下げる出力(%)
-#define SPD_MOTOR_MAX 88         // 出力の上限(%)。86 だと速すぎてカーブで線を外した(data0145)
+#define SPD_MOTOR_MAX 92         // 出力の上限(%)。86 だと速すぎてカーブで線を外した(data0145)
 
 //------------------------------------------------------------------//
 // Constructor
