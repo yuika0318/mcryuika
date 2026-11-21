@@ -107,7 +107,7 @@
 #define LANE_CUT_ROW 22           // 53 で切れ目を読む中心線の行(小さいほど遠く)。以前は 28
 #define LANE_TURN_DELAY_RIGHT 10  // 切れ目を読んでから右へ曲げ始めるまで(ms)
 #define LANE_TURN_DELAY_LEFT 0    // 切れ目を読んでから左へ曲げ始めるまで(ms)
-#define LANE_CUT_GUARD_MS 20      // 53 に入ってすぐは切れ目を読まない(ms)
+#define LANE_CUT_GUARD_MS 45 // 53 に入ってすぐは切れ目を読まない(ms)。20 では左レーンで 17ms に早読みして曲げすぎた(data0170)。ふつうは 66〜84ms で読む
 #define LANE_CUT_FALLBACK_RIGHT 90 // 切れ目を読めなくても、53 でこの時間がすぎたら曲げる(ms)
 #define LANE_CUT_FALLBACK_LEFT 80
 // 右レーンのハンドルの補正。曲げ始めの直前に線が右へ動いていると車は左を向いていて足りず(18〜22)、線がすでに左にあると曲げすぎる(-4〜-8)
@@ -2447,7 +2447,14 @@ void createLineFlag(int rowNum)
                 {
                     if (!laneLocked)
                     {
-                        if ((zoneKind == 1 || (zoneKind == 5 && center <= CRANK_LOCK_LEFT_MAX) || ((zoneKind == 2 || zoneKind == 4) && center * dir >= LANE_LOCK_FROM)) && (pick == 999 || abs(center) < abs(pick)))
+                        // 右クランクの出口で線が 2 本映ったら、右の線をつかむ。左の線(外側の縁)をつかむと左へ切り、曲がり足りないまま外へ落ちた
+                        // (実車 data0157, 0169 は左を選んで落ちた。2 本映って成功した 9 回はすべて右の線だった)
+                        if (zoneKind == 1)
+                        {
+                            if (pick == 999 || center > pick)
+                                pick = center;
+                        }
+                        else if (((zoneKind == 5 && center <= CRANK_LOCK_LEFT_MAX) || ((zoneKind == 2 || zoneKind == 4) && center * dir >= LANE_LOCK_FROM)) && (pick == 999 || abs(center) < abs(pick)))
                             pick = center;
                     }
                     else
