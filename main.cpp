@@ -236,13 +236,13 @@
 // 下りは左レーン復帰の 5〜6.5 秒後、落ちたカーブは右クランクの 5〜5.5 秒後(data0120〜0164 で 35 以上を読んだ場所)
 #define ZONE_LANE_FROM_MS 4700
 #define ZONE_LANE_TO_MS 6700
-#define ZONE_LANE_MOTOR 62
+#define ZONE_LANE_MOTOR 66
 // 左レーン後のカーブ(6.9〜9.3 秒)。出力 82 で入ると左右に揺れて落ちた(実車 data0125)
 #define ZONE_LCURVE_TO_MS 9500
-#define ZONE_LCURVE_MOTOR 62 // 72 では外へふくらんで落ちた(data0160)
+#define ZONE_LCURVE_MOTOR 66 // 72 では外へふくらんで落ちた(data0160)
 #define ZONE_CRANK_FROM_MS 0 // 右クランクを出てすぐ出力 68 に。0.5 秒まで 82 だと、出口すぐの左カーブ(0.5〜0.8 秒)を曲がり切れず落ちた(data0171)
 #define ZONE_CRANK_TO_MS 7500
-#define ZONE_CRANK_MOTOR 76
+#define ZONE_CRANK_MOTOR 80
 // 右クランクを出て 2.6 秒までの S カーブ(1.2 秒から左、続けて右)は 72 にする。76 では大きく振られ、
 // センターラインと縁が 1 本ずつ映って舵が 0 になり外へ出た(実車 data0190)。完走した回(data0191)も振れは大きかった
 #define ZONE_CRANK_EARLY_TO_MS 2600
