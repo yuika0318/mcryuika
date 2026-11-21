@@ -102,6 +102,14 @@
 // 右レーンは 53 でこの時間(ms)がすぎたら、切れ目を読めなくても曲げ始める。読むのが遅い回は曲がり始めがばらついた(100〜134ms)
 #define LANE_CUT_MAX_RIGHT 110
 #define LANE_CUT_MAX_LEFT 90 // 舵を強くしたら(16.5)、入口の角で左前輪が目印に触れた(動画 1121_0928)
+// 切れ目を遠くの行で読み、読んでから左右別の時間だけ待って曲げる(曲げ始めの場所を待ち時間で直接決める)
+// 舵を強くした(右 -17.8 / 左 16.5)ので、近くの行で読んでからでは曲げ始めが遅く、出口の結束バンドに寄った(動画 DATA167)
+#define LANE_CUT_ROW 22           // 53 で切れ目を読む中心線の行(小さいほど遠く)。以前は 28
+#define LANE_TURN_DELAY_RIGHT 10  // 切れ目を読んでから右へ曲げ始めるまで(ms)
+#define LANE_TURN_DELAY_LEFT 0    // 切れ目を読んでから左へ曲げ始めるまで(ms)
+#define LANE_CUT_GUARD_MS 20      // 53 に入ってすぐは切れ目を読まない(ms)
+#define LANE_CUT_FALLBACK_RIGHT 90 // 切れ目を読めなくても、53 でこの時間がすぎたら曲げる(ms)
+#define LANE_CUT_FALLBACK_LEFT 80
 // 右レーンのハンドルの補正。曲げ始めの直前に線が右へ動いていると車は左を向いていて足りず(18〜22)、線がすでに左にあると曲げすぎる(-4〜-8)
 // 右レーン 31 回の集計より。固定の値ではどちらかが失敗するので、走りごとに補正する
 #define LANE_ROW_SCAN 60          // 線の位置を見る行
@@ -407,6 +415,8 @@ volatile float laneTurnHandle = 0.0f; // 実際に切る舵(補正後)
 volatile int lanePos[4] = {0, 0, 0, 0}; // 52・53 の線の位置(新しい順。画像の中心から、右が正)
 volatile int crankCandTime = -1; // 23 で左クランクの候補を見つけた時刻(cnt1)。-1 はなし
 volatile int laneCutMax = LANE_CUT_MAX_LEFT; // 53 で曲げ始めるまでの最長の待ち時間(ms)
+volatile int laneTurnDelay = LANE_TURN_DELAY_LEFT; // 切れ目を読んでから曲げるまで(ms)
+volatile int laneCutSeen = -1; // 53 で切れ目を読んだ時刻(ms)。-1 は未読
 volatile int laneMaxMs = LANE_MAX_MS_LEFT; // 55 の旋回の最長の時間(ms)
 
 volatile signed int leftDeviation[IMAGE_WIDTH];
@@ -1387,7 +1397,8 @@ void intTimer(void)
                 laneDistance = 125;
 
                 laneCutMin = LANE_CUT_MIN_RIGHT;
-                laneCutMax = LANE_CUT_MAX_RIGHT;
+                laneCutMax = LANE_CUT_FALLBACK_RIGHT;
+                laneTurnDelay = LANE_TURN_DELAY_RIGHT;
                 laneMaxMs = LANE_MAX_MS_RIGHT;
                 // 強く曲げて短く切る(舵・内側モータとも強め、旋回 125ms)。以前: -11.9 / 75・62 / 160ms
                 laneHandleVal = -17.8f;
@@ -1403,7 +1414,8 @@ void intTimer(void)
                 laneDistance = 140;
 
                 laneCutMin = 0;
-                laneCutMax = LANE_CUT_MAX_LEFT;
+                laneCutMax = LANE_CUT_FALLBACK_LEFT;
+                laneTurnDelay = LANE_TURN_DELAY_LEFT;
                 laneMaxMs = LANE_MAX_MS_LEFT;
                 // 強く曲げて短く切る(旋回 130ms)。以前: 11.5 / 60・70 / 165ms
                 laneHandleVal = 16.5f;
@@ -1621,6 +1633,7 @@ void intTimer(void)
         {
             pattern = 53;
             cnt1 = 0;
+            laneCutSeen = -1;
         }
         // 反対側だけが 1 フレーム映ったときにクロスとみなして 22 へ行くのは、やめた。
         // 中心線の帯が窓に寄ってきて片側だけ満たすことがあり、左レーンチェンジが「クロス→クランク」に化けた
@@ -1649,7 +1662,9 @@ void intTimer(void)
             break;
         }
         // 切れ目を読んだら、直進(54)を挟まず、そのまま曲げる(55)
-        if ((!lineflag_center && cnt1 >= laneCutMin) || cnt1 >= laneCutMax)
+        if (laneCutSeen < 0 && !lineflag_center && cnt1 >= LANE_CUT_GUARD_MS)
+            laneCutSeen = cnt1;
+        if ((laneCutSeen >= 0 && cnt1 >= laneCutSeen + laneTurnDelay) || cnt1 >= laneCutMax)
         {
 
             pattern = 55;
@@ -2260,7 +2275,8 @@ void createLineFlag(int rowNum)
     volatile int centerWidth = 54;    // 中心線があるかの検出に中心から何列のデータを使うか指定(中心線の幅数)
 
     if(pattern<=4)centerRowNum = 18;
-    else if(pattern == 53 || pattern == 54 || pattern == 55)centerRowNum = 25 + LANE_ROW_DOWN; // 中心線の行も近くにする
+    else if(pattern == 53)centerRowNum = LANE_CUT_ROW; // 切れ目は遠くで読む
+    else if(pattern == 54 || pattern == 55)centerRowNum = 25 + LANE_ROW_DOWN; // 中心線の行も近くにする
     else centerRowNum = 25; // ラインを検出する行数
 
     volatile int brightnessThreshold = 0; // 明るさの閾値明るさは255段階になっていて閾値より下の値が来ていた場合は切り捨てる
