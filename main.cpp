@@ -135,6 +135,10 @@
 #define LANE_LOCK_JUMP 50         // 1 フレームでこれより離れた線には乗り換えない
 #define LANE_LOCK_GAIN 0.22f      // つかんだ線の位置で舵を決めるゲイン
 // 右クランクの出口でも線をつかんで追う。曲がりすぎるとセンターラインが画面の左端へ逃げ、偏差は縁の線との中間を指して舵がほぼ 0 になり、レーンの間を走った(実車 data0132, 0135, 0147)
+// レーンを抜けた直後は、曲がった側へ切る舵を小さくする。旋回の勢いが残っているのに、右から入ってきた線へ舵 15 で切り足して、
+// 線が画面を一気に横切り(+74 → -66)、車が新しいレーンの右端まで寄って右前輪が落ちかけた(実車 data0178 と動画)
+#define LANE_LOCK_TOWARD_MS 400   // 抜けてからこの時間(ms)は
+#define LANE_LOCK_TOWARD_MAX 6    // 曲がった側へ切る舵をここまでにする(戻す側は制限しない)
 #define CRANK_LOCK_MS 1200
 // 左クランクの出口でも線をつかむ。曲がったあと左端のセンターラインと右の縁が映り、偏差が中間を指して寄せきれず外へ落ちた(実車 data0164, 0165)
 // 左クランクは右寄りすぎる線(縁)をつかまない
@@ -1509,6 +1513,10 @@ void intTimer(void)
         motor(motorSpeed, motorSpeed);
         if ((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < CRANK_LOCK_MS)) && laneLocked)
             myHandleVal = (int)(-laneLockX * LANE_LOCK_GAIN);
+            if (zoneKind == 4 && cnt1 < LANE_LOCK_TOWARD_MS && myHandleVal < -LANE_LOCK_TOWARD_MAX)
+                myHandleVal = -LANE_LOCK_TOWARD_MAX; // 右レーンのあと: 右(負)へ切りすぎない
+            if (zoneKind == 2 && cnt1 < LANE_LOCK_TOWARD_MS && myHandleVal > LANE_LOCK_TOWARD_MAX)
+                myHandleVal = LANE_LOCK_TOWARD_MAX;  // 左レーンのあと: 左(正)へ切りすぎない
         else
             myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : 0.242f);
         handle(myHandleVal);
