@@ -135,10 +135,10 @@
 #define LANE_LOCK_JUMP 50         // 1 フレームでこれより離れた線には乗り換えない
 #define LANE_LOCK_GAIN 0.22f      // つかんだ線の位置で舵を決めるゲイン
 // 右クランクの出口でも線をつかんで追う。曲がりすぎるとセンターラインが画面の左端へ逃げ、偏差は縁の線との中間を指して舵がほぼ 0 になり、レーンの間を走った(実車 data0132, 0135, 0147)
-// レーンを抜けた直後は、曲がった側へ切る舵を小さくする。旋回の勢いが残っているのに、右から入ってきた線へ舵 15 で切り足して、
-// 線が画面を一気に横切り(+74 → -66)、車が新しいレーンの右端まで寄って右前輪が落ちかけた(実車 data0178 と動画)
-#define LANE_LOCK_TOWARD_MS 400   // 抜けてからこの時間(ms)は
-#define LANE_LOCK_TOWARD_MAX 6    // 曲がった側へ切る舵をここまでにする(戻す側は制限しない)
+// レーンの旋回中、遠くの行で新しい線が曲がった側の端から入ってきたら、そこで旋回をやめる(線を早く見つけて曲がりすぎを防ぐ)
+// 近くの行(60)では旋回が終わってから 0.1 秒後にしか見えず、そのあいだに曲がりすぎて線が画面を横切った(実車 data0178, 0180, 0181)
+#define LANE_TURN_SCAN_ROW 40     // 旋回中に新しい線を探す行(小さいほど遠く)
+#define LANE_TURN_SEEN 50         // この位置より曲がった側の端にある線を、新しい線とみなす
 #define CRANK_LOCK_MS 1200
 // 左クランクの出口でも線をつかむ。曲がったあと左端のセンターラインと右の縁が映り、偏差が中間を指して寄せきれず外へ落ちた(実車 data0164, 0165)
 // 左クランクは右寄りすぎる線(縁)をつかまない
@@ -420,6 +420,7 @@ volatile bool lineflag_cross = false;
 
 volatile signed int allDeviation[IMAGE_HEIGHT];
 volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う、23 行目の偏差の直近 3 フレームの中央値
+volatile bool laneTurnSeen = false; // 旋回中に遠くの行で新しい線を見つけた
 volatile bool laneLost = false; // レーンチェンジ中、手前の行のセンターラインがいったん切れたら true
 volatile int laneCutMin = 0; // 53 で曲げ始めるまでの最低の待ち時間(ms)
 volatile int laneLockX = 0;       // 復帰後に追っている線の位置(画像の中心から、右が正)
@@ -1216,7 +1217,7 @@ void intTimer(void)
             log_data[log_no].laneH = (int)(laneTurnHandle * 10.0f);
             for (int i = 0; i < 160; i++)
             {
-                log_data[log_no].imageData0[i] = getImage(i, 60);
+                log_data[log_no].imageData0[i] = getImage(i, (pattern >= 53 && pattern <= 55) ? LANE_TURN_SCAN_ROW : 60);
             }
 
             log_no++;
@@ -1513,10 +1514,6 @@ void intTimer(void)
         motor(motorSpeed, motorSpeed);
         if ((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < CRANK_LOCK_MS)) && laneLocked)
             myHandleVal = (int)(-laneLockX * LANE_LOCK_GAIN);
-            if (zoneKind == 4 && cnt1 < LANE_LOCK_TOWARD_MS && myHandleVal < -LANE_LOCK_TOWARD_MAX)
-                myHandleVal = -LANE_LOCK_TOWARD_MAX; // 右レーンのあと: 右(負)へ切りすぎない
-            if (zoneKind == 2 && cnt1 < LANE_LOCK_TOWARD_MS && myHandleVal > LANE_LOCK_TOWARD_MAX)
-                myHandleVal = LANE_LOCK_TOWARD_MAX;  // 左レーンのあと: 左(正)へ切りすぎない
         else
             myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : 0.242f);
         handle(myHandleVal);
@@ -1738,6 +1735,7 @@ void intTimer(void)
 
             cnt1 = 0;
             laneLost = false;
+            laneTurnSeen = false;
             break;
         }
         motor(60, 60);
@@ -1757,7 +1755,7 @@ void intTimer(void)
         {
             laneLost = true;
         }
-        if (cnt1 > laneMaxMs || (laneLost && lineflag_center && cnt1 >= LANE_MIN_MS))
+        if (cnt1 > laneMaxMs || (laneLost && lineflag_center && cnt1 >= LANE_MIN_MS) || (laneTurnSeen && cnt1 >= LANE_MIN_MS))
         {
            // while(1) motor(0, 0);
             pattern = 11;
@@ -2451,6 +2449,33 @@ void createLineFlag(int rowNum)
     }
     // lineflag_left = leftCount > crossCountThreshold / 2;
     // lineflag_right = rightCount > crossCountThreshold / 2;
+    // レーンの旋回中は、遠くの行で新しい線が曲がった側の端から入ってくるのを探す
+    if (pattern == 55 && cnt1 >= LANE_MIN_MS)
+    {
+        int x = 0;
+        while (x < IMAGE_WIDTH)
+        {
+            if (getImage(x, LANE_TURN_SCAN_ROW) > brightnessThreshold)
+            {
+                int start = x;
+                while (x < IMAGE_WIDTH && getImage(x, LANE_TURN_SCAN_ROW) > brightnessThreshold)
+                {
+                    x++;
+                }
+                int width = x - start;
+                int center = (start + x) / 2 - IMAGE_CENTER;
+                if (width >= 8 && width <= 70)
+                {
+                    if ((laneHandleVal < 0 && center >= LANE_TURN_SEEN) || (laneHandleVal > 0 && center <= -LANE_TURN_SEEN))
+                        laneTurnSeen = true;
+                }
+            }
+            else
+            {
+                x++;
+            }
+        }
+    }
     // クランク中は、曲がった側の端から入ってくる新しい線の位置を見て、回し終わりを決める
     if ((pattern == 31 || pattern == 41) && cnt1 >= CRANK_END_FROM_MS)
     {
