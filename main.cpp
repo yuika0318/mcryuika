@@ -2457,7 +2457,14 @@ void createLineFlag(int rowNum)
                             if (pick == 999 || center > pick)
                                 pick = center;
                         }
-                        else if (((zoneKind == 5 && center <= CRANK_LOCK_LEFT_MAX) || ((zoneKind == 2 || zoneKind == 4) && center * dir >= LANE_LOCK_FROM)) && (pick == 999 || abs(center) < abs(pick)))
+                        // 左クランクは左右反対で、2 本映ったら左の線をつかむ。真ん中に近い右の線(+35)をつかんで外へ落ちた(実車 data0175)
+                        // 2 本映って成功した回(data0136, 0147, 0154, 0158, 0162, 0166, 0176)はすべて左の線だった
+                        else if (zoneKind == 5)
+                        {
+                            if (pick == 999 || center < pick)
+                                pick = center;
+                        }
+                        else if (((zoneKind == 2 || zoneKind == 4) && center * dir >= LANE_LOCK_FROM) && (pick == 999 || abs(center) < abs(pick)))
                             pick = center;
                     }
                     else
