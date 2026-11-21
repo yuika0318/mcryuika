@@ -147,14 +147,17 @@
 #define LANE_LOCK_HANDLE_LIM 20   // レーン後に線を追うときの舵の上限
 // 通常トレースに D(偏差の動きで早めに戻す)を足す。P(0.242)はそのまま。速くすると P だけでは戻しが遅れ、
 // カーブの出口で振れて線を見失った(実車 data0199, 0200)。レーン後の追い方に D を足したら振れが減った(data0188)
+// 遠くを見る項。近く(23 行目)だけだとカーブに入ってから舵を切るので、速くすると外へふくらんだ。遠くの偏差を足して早めに切る
+#define TRACE_FAR_ROW 15          // 遠くの行(小さいほど遠く)
+#define TRACE_FAR_K 0.10f         // 遠くの偏差に掛けるゲイン(近くの 0.242 に足す)
 #define TRACE_D 0.4f              // 1 フレームの偏差の動きに掛けるゲイン
 #define TRACE_D_MAX 6             // 偏差の動きの上限。15 では 23 行目の単発の跳び(線は動いていないのに 8→29)で舵が -10 蹴られ、左ハーフの手前で車がずれてクロスと読んだ(data0202)。ふだんの動きは 9 割が 5 以下
 // カーブの曲がり具合(23 行目の偏差の大きさ)に合わせて出力の上限を下げる。場所や時間で決めた上限では、電池や速さで
 // 同じカーブでも曲がり切れたり外れたりした(実車 data0199, 0200, 0208)。直線(偏差が小さい)では上限 92 のまま速く走る
 // 上限 = CURVE_TOP - CURVE_K × |偏差|。偏差が増えたらすぐ下げ、減ったら CURVE_RELEASE ずつゆっくり戻す
 #define CURVE_TOP 92.0f
-#define CURVE_K 0.4f              // 偏差 40(ふつうのカーブ)で 76、偏差 50 で 72
-#define CURVE_MIN 64.0f
+#define CURVE_K 0.15f             // 0.4 では 1 周 2 秒遅くなり、正確さも変わらなかった(data0209)。極端に曲がったときだけ下げる
+#define CURVE_MIN 76.0f
 #define CURVE_RELEASE 0.03f       // 1ms に戻す出力(%)
 #define CRANK_LOCK_MS 1200
 // 左クランクの出口でも線をつかむ。曲がったあと左端のセンターラインと右の縁が映り、偏差が中間を指して寄せきれず外へ落ちた(実車 data0164, 0165)
@@ -450,6 +453,7 @@ volatile bool lineflag_cross = false;
 volatile signed int allDeviation[IMAGE_HEIGHT];
 volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う、23 行目の偏差の直近 3 フレームの中央値
 volatile float curveCap = 92.0f;   // カーブの曲がり具合で決めた出力の上限
+volatile signed int deviationMedianFar = 0; // 遠くの行(TRACE_FAR_ROW)の偏差の直近 3 フレームの中央値
 volatile signed int deviationD23 = 0; // 23 行目の偏差の 1 フレームの動き(通常トレースの D に使う)
 volatile bool laneTurnSeen = false; // 旋回中に遠くの行で新しい線を見つけた
 volatile bool laneLost = false; // レーンチェンジ中、手前の行のセンターラインがいったん切れたら true
@@ -1246,7 +1250,7 @@ void intTimer(void)
             log_data[log_no].cntR2 = logRightCount2;
             log_data[log_no].dev23 = deviationMedian23;
             log_data[log_no].zone = zoneKind;
-            log_data[log_no].laneH = (int)(laneTurnHandle * 10.0f);
+            log_data[log_no].laneH = (pattern == 11) ? deviationMedianFar * 10 : (int)(laneTurnHandle * 10.0f);
             for (int i = 0; i < 160; i++)
             {
                 log_data[log_no].imageData0[i] = getImage(i, (pattern >= 53 && pattern <= 55) ? LANE_TURN_SCAN_ROW : 60);
@@ -1576,7 +1580,7 @@ void intTimer(void)
             }
         }
         else
-            myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : 0.242f) + deviationD23 * TRACE_D;
+            myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : 0.242f) + deviationMedianFar * TRACE_FAR_K + deviationD23 * TRACE_D;
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= 1120 * 200)
@@ -3134,6 +3138,17 @@ void edgeTracerArrey(void)//偏差(allDivisionを作成する関数
             deviationD23 = dd;
         }
         deviationMedian23 = median;
+    }
+    // 遠くの行の偏差も同じく中央値でとる(カーブの入口を早く見つけて、早めに舵を切るため)
+    {
+        static int farHistory[3] = {0, 0, 0};
+        farHistory[2] = farHistory[1];
+        farHistory[1] = farHistory[0];
+        farHistory[0] = allDeviation[TRACE_FAR_ROW];
+        int a = farHistory[0], b = farHistory[1], c = farHistory[2];
+        int lo = (a < b) ? a : b;
+        int hi = (a < b) ? b : a;
+        deviationMedianFar = (c < lo) ? lo : ((c > hi) ? hi : c);
     }
 
     //----------------------------------------------------
