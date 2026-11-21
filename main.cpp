@@ -107,7 +107,7 @@
 // 切れ目を遠くの行で読み、読んでから左右別の時間だけ待って曲げる(曲げ始めの場所を待ち時間で直接決める)
 // 舵を強くした(右 -17.8 / 左 16.5)ので、近くの行で読んでからでは曲げ始めが遅く、出口の結束バンドに寄った(動画 DATA167)
 #define LANE_CUT_ROW 22           // 53 で切れ目を読む中心線の行(小さいほど遠く)。以前は 28
-#define LANE_TURN_DELAY_RIGHT 0   // 切れ目を読んでから右へ曲げ始めるまで(ms)。10 では入りが遅いとの目視
+#define LANE_TURN_DELAY_RIGHT 10  // 切れ目を読んでから右へ曲げ始めるまで(ms)
 #define LANE_TURN_DELAY_LEFT 0    // 切れ目を読んでから左へ曲げ始めるまで(ms)
 #define LANE_CUT_GUARD_MS 45 // 53 に入ってすぐは切れ目を読まない(ms)。20 では左レーンで 17ms に早読みして曲げすぎた(data0170)。ふつうは 66〜84ms で読む
 #define LANE_CUT_FALLBACK_RIGHT 90 // 切れ目を読めなくても、53 でこの時間がすぎたら曲げる(ms)
@@ -135,10 +135,6 @@
 #define LANE_LOCK_JUMP 50         // 1 フレームでこれより離れた線には乗り換えない
 #define LANE_LOCK_GAIN 0.22f      // つかんだ線の位置で舵を決めるゲイン
 // 右クランクの出口でも線をつかんで追う。曲がりすぎるとセンターラインが画面の左端へ逃げ、偏差は縁の線との中間を指して舵がほぼ 0 になり、レーンの間を走った(実車 data0132, 0135, 0147)
-// レーン後に線を追うときは、線が近づく速さで舵を戻す(ダンピング)。位置だけで切ると、右から来た線へ強く切り続けて通り越し、右へ大きく振れてから戻っていた(目視)
-#define LANE_LOCK_P 0.16f         // 線の位置に掛けるゲイン(レーン後)
-#define LANE_LOCK_D 0.5f          // 1 フレームの線の動きに掛けるゲイン(レーン後)
-#define LANE_LOCK_D_MAX 30        // 線の動きの上限(乗り換えたときの跳びを抑える)
 #define CRANK_LOCK_MS 1200
 // 左クランクの出口でも線をつかむ。曲がったあと左端のセンターラインと右の縁が映り、偏差が中間を指して寄せきれず外へ落ちた(実車 data0164, 0165)
 // 左クランクは右寄りすぎる線(縁)をつかまない
@@ -416,7 +412,6 @@ volatile bool laneLost = false; // レーンチェンジ中、手前の行のセ
 volatile int laneCutMin = 0; // 53 で曲げ始めるまでの最低の待ち時間(ms)
 volatile int laneLockX = 0;       // 復帰後に追っている線の位置(画像の中心から、右が正)
 volatile bool laneLocked = false; // 線をつかんだら true
-volatile int laneLockD = 0;        // 追っている線の 1 フレームの動き(右が正)
 volatile int crankLeftMs = CRANK_LEFT_MS; // 今回の左クランクの時間(ms)
 volatile float laneTurnHandle = 0.0f; // 実際に切る舵(補正後)
 volatile int lanePos[4] = {0, 0, 0, 0}; // 52・53 の線の位置(新しい順。画像の中心から、右が正)
@@ -1503,7 +1498,7 @@ void intTimer(void)
         }
         motor(motorSpeed, motorSpeed);
         if ((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < CRANK_LOCK_MS)) && laneLocked)
-            myHandleVal = (zoneKind == 2 || zoneKind == 4) ? (int)(-(laneLockX * LANE_LOCK_P + laneLockD * LANE_LOCK_D)) : (int)(-laneLockX * LANE_LOCK_GAIN);
+            myHandleVal = (int)(-laneLockX * LANE_LOCK_GAIN);
         else
             myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : 0.242f);
         handle(myHandleVal);
@@ -2479,12 +2474,6 @@ void createLineFlag(int rowNum)
         }
         if (pick != 999)
         {
-            int dd = laneLocked ? (pick - laneLockX) : 0;
-            if (dd > LANE_LOCK_D_MAX)
-                dd = LANE_LOCK_D_MAX;
-            if (dd < -LANE_LOCK_D_MAX)
-                dd = -LANE_LOCK_D_MAX;
-            laneLockD = dd;
             laneLockX = pick;
             laneLocked = true;
         }
