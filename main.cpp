@@ -82,7 +82,7 @@
 // 通常トレースで線の検出を始めるまでの待ち時間(ms)。クランク・レーンチェンジ直後の偽の線を避ける
 #define LINE_DETECT_WAIT_MS 350
 // 右クランクのあと 1.0 秒で、コースを外れかけて偽のハーフを読んだ(実車 data0171)。本物のハーフは 1.7 秒以上あと
-#define LINE_DETECT_WAIT_RCRANK_MS 1500 // 1200 では右クランクを出て 1.28 秒で左ハーフの手前を右ハーフと読み、右へ曲がった(data0216)。本物は 1.70 秒以上あと
+#define LINE_DETECT_WAIT_RCRANK_MS 1200
 // レーン復帰のあとは本物のイベントが 3 秒以上来ないので、誤検出を防ぐため長く待つ(実車 data0046: 右レーンの 1.3 秒後に偽のクロス)
 #define LINE_DETECT_WAIT_LANE_MS 2500
 // 左レーンのあと 7〜8 秒のカーブで、別の線を拾って偽のクロス・ハーフを読んだ(実車 data0154, 0156, 0166)。次の本物のクロスは 10 秒以上あと
@@ -108,10 +108,10 @@
 // 舵を強くした(右 -17.8 / 左 16.5)ので、近くの行で読んでからでは曲げ始めが遅く、出口の結束バンドに寄った(動画 DATA167)
 #define LANE_CUT_ROW 22           // 53 で切れ目を読む中心線の行(小さいほど遠く)。以前は 28
 #define LANE_TURN_DELAY_RIGHT 5   // 切れ目を読んでから右へ曲げ始めるまで(ms)。10 では出口の結束バンドに左前輪が近づき(DATA201)、0 では抜けたあと線が -64 まで振れて怖かった(data0204)
-#define LANE_TURN_DELAY_LEFT 20   // 切れ目を読んでから左へ曲げ始めるまで(ms)。10 でも入口の赤い目印に左後輪が近づいた(動画 DATA214)
+#define LANE_TURN_DELAY_LEFT 10   // 切れ目を読んでから左へ曲げ始めるまで(ms)。0 では速くしたぶん切るのが早く、手前の目印(赤いふた)にぶつかりそうだった(目視)
 #define LANE_CUT_GUARD_MS 45 // 53 に入ってすぐは切れ目を読まない(ms)。20 では左レーンで 17ms に早読みして曲げすぎた(data0170)。ふつうは 66〜84ms で読む
 #define LANE_CUT_FALLBACK_RIGHT 90 // 切れ目を読めなくても、53 でこの時間がすぎたら曲げる(ms)
-#define LANE_CUT_FALLBACK_LEFT 95 // 左は遠くの行で切れ目を読めず 80ms で曲げることが多く、入口の赤い目印に左後輪が近づいた(data0214)
+#define LANE_CUT_FALLBACK_LEFT 80
 // 右レーンのハンドルの補正。曲げ始めの直前に線が右へ動いていると車は左を向いていて足りず(18〜22)、線がすでに左にあると曲げすぎる(-4〜-8)
 // 右レーン 31 回の集計より。固定の値ではどちらかが失敗するので、走りごとに補正する
 #define LANE_ROW_SCAN 60          // 線の位置を見る行
@@ -264,7 +264,7 @@
 // 右クランクを出て 2.6 秒までの S カーブ(1.2 秒から左、続けて右)は 72 にする。76 では大きく振られ、
 // センターラインと縁が 1 本ずつ映って舵が 0 になり外へ出た(実車 data0190)。完走した回(data0191)も振れは大きかった
 #define ZONE_CRANK_EARLY_TO_MS 2600
-#define ZONE_CRANK_EARLY_MOTOR 72
+#define ZONE_CRANK_EARLY_MOTOR 76
 // レーンチェンジ復帰の直後は線を取り直す間だけ遅くする。出力 80 のままだと舵が振れた(data0016)
 #define ZONE_RECOVER_MS 1500
 #define ZONE_RECOVER_MOTOR 74
@@ -278,7 +278,7 @@
 #define ZONE_START_MOTOR 76     // 走り始めから最初のイベントまでの出力の上限。下りの場所がイベントから分からないので全部抑える(data0014)
 // 左クランクのあとも、出た直後は出力を抑える。80 に戻って傾いたまま加速し、外へ落ちた(実車 data0086)
 #define ZONE_LCRANK_MS 1000
-#define ZONE_LCRANK_MOTOR 70
+#define ZONE_LCRANK_MOTOR 74
 // 走り始めの区間の右レーンは遅いので、同じ時間でも曲がりすぎる。ハンドルをさらに減らす(実車 data0087)
 #define LANE_RIGHT_START_LESS 1.0f
 #define ZONE_SLEW 0.1f           // 1ms に変える出力(%)
