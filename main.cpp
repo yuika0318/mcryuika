@@ -86,7 +86,7 @@
 // レーン復帰のあとは本物のイベントが 3 秒以上来ないので、誤検出を防ぐため長く待つ(実車 data0046: 右レーンの 1.3 秒後に偽のクロス)
 #define LINE_DETECT_WAIT_LANE_MS 2500
 // 左レーンのあと 7〜8 秒のカーブで、別の線を拾って偽のクロス・ハーフを読んだ(実車 data0154, 0156, 0166)。次の本物のクロスは 10 秒以上あと
-#define LINE_DETECT_WAIT_LLANE_MS 9000
+#define LINE_DETECT_WAIT_LLANE_MS 8000
 // 左クランクのあとも、1.2〜1.3 秒後に偽のクロスを読んだ(実車 data0105, 0118)。本物のハーフは 2.0 秒以上あと
 #define LINE_DETECT_WAIT_LCRANK_MS 1500
 // 片側だけ映った線の「行全体の明るい画素数」がこれ未満なら、ハーフではないので無視する
@@ -1506,6 +1506,30 @@ void intTimer(void)
                 else if (logRightCount >= HALF_LINE_MIN && logLeftCount < HALF_LINE_MIN)
                 {
                     lineflag_right = true;
+                }
+            }
+            // コースの順番で、ハーフの向きを決める(data0150〜0249 で毎回この順番だった)。
+            //   右レーン後の右クランクのあと → 左レーンチェンジ(63 回。右と読んだ 3 回はどれも落ちた: data0216, 0233, 0249)
+            //   左クランクのあと → 右レーンチェンジ(68 回)
+            //   レーンチェンジのあと・左レーン後の右クランクのあと → 次はクロス(ハーフと読んだのは、クロスが 2 コマに分かれた回か、落ちた回: data0220, 0226, 0228, 0248)
+            //   走り出しは置く場所で変わるので、読んだとおり
+            if (!lineflag_cross && (lineflag_left || lineflag_right))
+            {
+                if (zoneKind == 1 && crankLockMs == CRANK_LOCK_LONG_MS)
+                {
+                    lineflag_left = true;
+                    lineflag_right = false;
+                }
+                else if (zoneKind == 5)
+                {
+                    lineflag_left = false;
+                    lineflag_right = true;
+                }
+                else if (zoneKind == 1 || zoneKind == 2 || zoneKind == 4)
+                {
+                    lineflag_cross = true;
+                    lineflag_left = false;
+                    lineflag_right = false;
                 }
             }
             if (lineflag_cross)
