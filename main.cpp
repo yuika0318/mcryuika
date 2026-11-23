@@ -91,13 +91,6 @@
 #define LINE_DETECT_WAIT_LCRANK_MS 1500
 // 片側だけ映った線の「行全体の明るい画素数」がこれ未満なら、ハーフではないので無視する
 #define HALF_N_MIN 85
-// ハーフを読んだら、それまでの出力に応じて少しだけ逆転ブレーキをかけ、レーンチェンジに入る速さをそろえる。
-// 速く入ると同じ旋回でも寄り切る前に出口へ着き、奥の結束バンドに近づいた(動画 229)
-// ブレーキの時間 = (ハーフ直前の出力 - HALF_BRAKE_FROM) × HALF_BRAKE_K ms、最大 HALF_BRAKE_MAX ms
-#define HALF_BRAKE_FROM 70
-#define HALF_BRAKE_K 3
-#define HALF_BRAKE_MAX 60
-#define HALF_BRAKE_POWER 50       // 逆転の強さ(%)
 #define HALF_TO_CROSS_MS 36       // ハーフを読んでからこの時間(ms)以内に反対側が光ったらクロスに直す
 #define HALF_TO_CROSS_N_MIN 95
 #define HALF_TO_CROSS_OPP_MIN 26
@@ -106,8 +99,14 @@
 // レーンチェンジの旋回(55)で、センターラインが見えても復帰してよくなる最短時間(ms)
 #define LANE_MIN_MS 95 // ハンドルのキープ時間。舵を大きくして短く曲げ、早く横へ出る(バーに触れないため)
 // 旋回の最長の時間(ms)。キープ時間より長くする。長いと曲げすぎる
-#define LANE_MAX_MS_RIGHT 135
-#define LANE_MAX_MS_LEFT 150
+// 旋回は時間ではなく、エンコーダで進んだ距離で終える。同じ舵なら、曲がる角度は進んだ距離で決まるので、速さが変わっても同じだけ曲がる。
+// 時間(135ms)だと、カメラの 1 コマ(約 16.7ms)の境目で 133ms で終わる回と 150ms で終わる回があり、
+// 150ms の回は 2 割以上多く曲がって奥の結束バンドに近づいた(data0229: 204〜208、data0230: 172〜174)
+#define LANE_TURN_DIST_RIGHT 170
+#define LANE_TURN_DIST_LEFT 185
+// 距離で終わらなかったとき(エンコーダが数え損ねたとき)の最長時間(ms)
+#define LANE_MAX_MS_RIGHT 160
+#define LANE_MAX_MS_LEFT 175
 // 右レーンは 53 で最低これだけ待ってから曲げ始める(ms)。切れ目を早く読むと曲げ始めが早すぎ、左の線を取った
 // (実車 data0110, 0111, 0138: 84〜85ms で失敗。data0104, 0107, 0108, 0139: 102〜119ms で成功)
 #define LANE_CUT_MIN_RIGHT 100
@@ -486,8 +485,6 @@ volatile int laneLockD = 0;        // 追っている線の 1 フレームの動
 volatile int traceTrackX = 0;      // 通常トレース中に追っているセンターラインの位置(60 行目、右が正)
 volatile bool traceTrackValid = false;
 volatile bool traceTrap = false;   // 線が 2 本映って真ん中に線がない
-volatile int lastTraceMotor = 70;  // 通常トレースで最後に出した出力(ハーフのブレーキの長さに使う)
-volatile int halfBrakeMs = 0;      // 今回のハーフで逆転ブレーキをかける時間(ms)
 volatile bool laneLocked = false; // 線をつかんだら true
 volatile int crankLeftMs = CRANK_LEFT_MS; // 今回の左クランクの時間(ms)
 volatile int crankTrackX = 0;        // クランク中に追っている新しい線の位置
@@ -500,6 +497,8 @@ volatile int crankCandTime = -1; // 23 で左クランクの候補を見つけ�
 volatile int laneCutMax = LANE_CUT_MAX_LEFT; // 53 で曲げ始めるまでの最長の待ち時間(ms)
 volatile int laneTurnDelay = LANE_TURN_DELAY_LEFT; // 切れ目を読んでから曲げるまで(ms)
 volatile int laneCutSeen = -1; // 53 で切れ目を読んだ時刻(ms)。-1 は未読
+volatile int laneTurnDist = LANE_TURN_DIST_LEFT; // 55 の旋回で進む距離(エンコーダのカウント)
+volatile int laneTurnStart = 0;   // 旋回を始めたときのエンコーダの合計
 volatile int laneMaxMs = LANE_MAX_MS_LEFT; // 55 の旋回の最長の時間(ms)
 
 volatile signed int leftDeviation[IMAGE_WIDTH];
@@ -1483,6 +1482,7 @@ void intTimer(void)
                 laneCutMax = LANE_CUT_FALLBACK_RIGHT;
                 laneTurnDelay = LANE_TURN_DELAY_RIGHT;
                 laneMaxMs = LANE_MAX_MS_RIGHT;
+                laneTurnDist = LANE_TURN_DIST_RIGHT;
                 // 強く曲げて短く切る(舵・内側モータとも強め、旋回 125ms)。以前: -11.9 / 75・62 / 160ms
                 laneHandleVal = -17.8f;
                 laneMotorPowerLeft = 85;
@@ -1500,6 +1500,7 @@ void intTimer(void)
                 laneCutMax = LANE_CUT_FALLBACK_LEFT;
                 laneTurnDelay = LANE_TURN_DELAY_LEFT;
                 laneMaxMs = LANE_MAX_MS_LEFT;
+                laneTurnDist = LANE_TURN_DIST_LEFT;
                 // 強く曲げて短く切る(旋回 130ms)。以前: 11.5 / 60・70 / 165ms
                 laneHandleVal = 16.5f;
                 laneMotorPowerLeft = 40;
@@ -1597,7 +1598,6 @@ void intTimer(void)
             logSpdRef = (int)(spdRef * 10);
         }
         motor(motorSpeed, motorSpeed);
-        lastTraceMotor = motorSpeed;
         if ((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < CRANK_LOCK_MS)) && laneLocked)
         {
             myHandleVal = (int)(-laneLockX * LANE_LOCK_GAIN);
@@ -1741,11 +1741,6 @@ void intTimer(void)
         // ハーフライン検出時の処理
         led_m(100, 0, 1, 0);
         pattern = 52;
-        halfBrakeMs = (lastTraceMotor - HALF_BRAKE_FROM) * HALF_BRAKE_K;
-        if (halfBrakeMs < 0)
-            halfBrakeMs = 0;
-        if (halfBrakeMs > HALF_BRAKE_MAX)
-            halfBrakeMs = HALF_BRAKE_MAX;
 
         cnt1 = 0;
         break;
@@ -1753,10 +1748,7 @@ void intTimer(void)
     case 52:
         // ハーフラインを読み飛ばす
 
-        if (cnt1 < halfBrakeMs)
-            motor(-HALF_BRAKE_POWER, -HALF_BRAKE_POWER);
-        else
-            motor(40, 40);
+        motor(40, 40);
         myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * LANE_GAIN_52; // 偏差の行も近くにする。近くを見ているのでゲインを下げた(先輩のアドバイス。元 0.32)
         handle(myHandleVal);
         if (cnt1 >= lineSkipDistance && !lineflag_left && !lineflag_right)
@@ -1850,6 +1842,7 @@ void intTimer(void)
             led_m(100, 1, 0, 0);
 
             cnt1 = 0;
+            laneTurnStart = encoder.getTotalCount();
             laneLost = false;
             laneTurnSeen = false;
             break;
@@ -1871,7 +1864,8 @@ void intTimer(void)
         {
             laneLost = true;
         }
-        if (cnt1 > laneMaxMs || (laneLost && lineflag_center && cnt1 >= LANE_MIN_MS) || (laneTurnSeen && cnt1 >= LANE_MIN_MS))
+        // 次のコマまで待つと行き過ぎるなら、このコマで終える(1 コマの半分の距離を足して比べる)
+        if ((cnt1 >= LANE_MIN_MS && encoder.getTotalCount() - laneTurnStart + encoder.getCnt() / 2 >= laneTurnDist) || cnt1 > laneMaxMs || (laneLost && lineflag_center && cnt1 >= LANE_MIN_MS) || (laneTurnSeen && cnt1 >= LANE_MIN_MS))
         {
            // while(1) motor(0, 0);
             pattern = 11;
