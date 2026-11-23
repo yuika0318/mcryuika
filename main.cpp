@@ -305,10 +305,6 @@
 #define ZONE_CRANK_MOTOR 88 // 右クランク後 2.6〜7.5 秒(2 つ目の S 字)。94 では電池が元気なとき速さ 38〜41 で入って線を見失った(data0263, 0264。完走した 0260・0261 は 36〜38)
 // 右クランクを出て 2.6 秒までの S カーブ(1.2 秒から左、続けて右)は 72 にする。76 では大きく振られ、
 // センターラインと縁が 1 本ずつ映って舵が 0 になり外へ出た(実車 data0190)。完走した回(data0191)も振れは大きかった
-// 右クランクの出口から 1 秒は直線なので、上限を上げて早く加速する(data0265: 出口から 1 秒、上限 88 で速さ 13 → 27)。
-// 最初の S 字は 1.2 秒ごろから
-#define ZONE_CRANK_LAUNCH_MS 1000
-#define ZONE_CRANK_LAUNCH_MOTOR 99
 #define ZONE_CRANK_EARLY_TO_MS 2600
 #define ZONE_CRANK_EARLY_MOTOR 88
 // レーンチェンジ復帰の直後は線を取り直す間だけ遅くする。出力 80 のままだと舵が振れた(data0016)
@@ -1632,7 +1628,7 @@ void intTimer(void)
             else if (zoneKind == 2 && cnt1 >= ZONE_LANE_TO_MS && cnt1 < ZONE_LCURVE_TO_MS)
                 zoneCap = ZONE_LCURVE_MOTOR;
             if (zoneKind == 1 && cnt1 >= ZONE_CRANK_FROM_MS && cnt1 < ZONE_CRANK_TO_MS)
-                zoneCap = (cnt1 < ZONE_CRANK_LAUNCH_MS) ? ZONE_CRANK_LAUNCH_MOTOR : (cnt1 < ZONE_CRANK_EARLY_TO_MS) ? ZONE_CRANK_EARLY_MOTOR : ZONE_CRANK_MOTOR;
+                zoneCap = (cnt1 < ZONE_CRANK_EARLY_TO_MS) ? ZONE_CRANK_EARLY_MOTOR : ZONE_CRANK_MOTOR;
             if (zoneKind == 3)
                 zoneCap = ZONE_START_MOTOR;
             if (zoneKind == 5 && cnt1 < ZONE_LCRANK_MS)
