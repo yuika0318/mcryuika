@@ -238,6 +238,7 @@
 // 10 行手前の行が左右とも光ってもクロスにしないとき: 検出の行ではハーフがはっきり(行全体 HALF_N_MIN 以上、片側だけ HALF_LINE_MIN 以上)映り、
 // 8 行で数えた行全体が CROSS_N8_MIN 未満。data0246 は右ハーフ(左 20・右 29、8 行で 110)を手前の行(左 22・右 28)だけでクロスと読み、落ちた。
 // data0235〜0247 で 8 行の数は、本物のクロス 129〜157、ハーフ 99〜110
+// 片側だけ光って行全体が CROSS_N_MIN 以上のときも、8 行の数が CROSS_N8_MIN 未満ならクロスにしない(data0262: 左ハーフが行全体 108・8 行で 111 で、クロスと読んだ)
 #define CROSS_N8_MIN 120
 #define CROSS_N_MIN 108
 // 通常トレース(11)で、10 行手前の行の左右がどちらもこれ以上なら、クロスとして扱う。p52 では使わない
@@ -301,7 +302,7 @@
 #define ZONE_LCURVE_MOTOR 90 // 72 では外へふくらんで落ちた(data0160)
 #define ZONE_CRANK_FROM_MS 0 // 右クランクを出てすぐ出力 68 に。0.5 秒まで 82 だと、出口すぐの左カーブ(0.5〜0.8 秒)を曲がり切れず落ちた(data0171)
 #define ZONE_CRANK_TO_MS 7500
-#define ZONE_CRANK_MOTOR 94 // D を入れたので再挑戦(D なしの 80 では右クランク 4〜6 秒後のカーブで落ちた: data0199, 0200)
+#define ZONE_CRANK_MOTOR 88 // 右クランク後 2.6〜7.5 秒(2 つ目の S 字)。94 では電池が元気なとき速さ 38〜41 で入って線を見失った(data0263, 0264。完走した 0260・0261 は 36〜38)
 // 右クランクを出て 2.6 秒までの S カーブ(1.2 秒から左、続けて右)は 72 にする。76 では大きく振られ、
 // センターラインと縁が 1 本ずつ映って舵が 0 になり外へ出た(実車 data0190)。完走した回(data0191)も振れは大きかった
 #define ZONE_CRANK_EARLY_TO_MS 2600
@@ -1497,7 +1498,7 @@ void intTimer(void)
         // (実車 data0066)。待ち時間の直後 300〜900ms に偽の線は出ていなかったので、LINE_DETECT_WAIT_MS に短くした
         if (cnt1 > ((zoneKind == 2) ? LINE_DETECT_WAIT_LLANE_MS : (zoneKind == 4) ? LINE_DETECT_WAIT_LANE_MS : ((zoneKind == 5) ? LINE_DETECT_WAIT_LCRANK_MS : (zoneKind == 1) ? LINE_DETECT_WAIT_RCRANK_MS : LINE_DETECT_WAIT_MS)))
         {
-            if (!lineflag_cross && (((lineflag_left || lineflag_right) && logBrightTotal >= CROSS_N_MIN) ||
+            if (!lineflag_cross && (((lineflag_left || lineflag_right) && logBrightTotal >= CROSS_N_MIN && logBrightTotal8 >= CROSS_N8_MIN) ||
                                     (logLeftCount2 >= CROSS_NEAR_MIN && logRightCount2 >= CROSS_NEAR_MIN &&
                                      !(logBrightTotal >= HALF_N_MIN && logBrightTotal8 < CROSS_N8_MIN && ((logLeftCount < HALF_LINE_MIN) != (logRightCount < HALF_LINE_MIN))))))
             {
