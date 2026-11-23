@@ -155,6 +155,11 @@
 // 遠くを見る項。近く(23 行目)だけだとカーブに入ってから舵を切るので、速くすると外へふくらんだ。遠くの偏差を足して早めに切る
 #define TRACE_FAR_ROW 18          // 遠くの行(小さいほど遠く)。15 は遠すぎた
 #define TRACE_FAR_K 0.08f         // 遠くの偏差に掛けるゲイン
+// éãã»ã©é ããå¼·ãè¦ããé ãã®ã²ã¤ã³ = TRACE_FAR_K Ã (éã / TRACE_FAR_SPD_REF)ãTRACE_FAR_SCALE_MAX åã¾ã§ã
+// éã 25(ä»ã¾ã§ã®å¹³å)ã§ä»ã¾ã§ã¨åããéããªãã¨ãåãæéã§åã®ã«ã¼ãã«çãã®ã§ãæ©ãã«åãå§ãã
+#define TRACE_FAR_SPD_REF 25.0f
+#define TRACE_FAR_SCALE_MAX 1.5f
+// ã«ã¼ãã®æ¸éããæåã®è¡ã¨é ãã®è¡ã®å¤§ããã»ãã§æ±ºãã(ã«ã¼ãã«å¥ãåããå°ãè½ã¨ã)
 // 近くのゲイン。遠くの項を足したぶん下げて、合計(0.26)を元の 0.242 に近くする。0.242 + 0.10 では舵が強すぎ、
 // クランクの手前で振れてクランクの線を見つけられなかった(data0210, 0211)
 #define TRACE_P 0.18f
@@ -261,7 +266,7 @@
 #define SPD_REF_INIT 8.0f       // 遅い平均の初期値(走り出しの目安)
 #define SPD_REF_HANDLE_MAX 8    // 遅い平均を更新する・上り坂の加速をするのは、舵がこれ以下(ほぼ直線)のときだけ
 #define SPD_REF_MIN_ENC 4       // 遅い平均は、停止中・極端に遅いとき(これ未満)は更新しない(停止が多い日に平地の目安が下がり続けないように)
-#define SPD_TARGET_ENC 30.0f    // 通常トレースの速さの目標(エンコーダの実値)。これより遅ければ出力を上げ、速ければ下げる
+#define SPD_TARGET_ENC 32.0f    // 通常トレースの速さの目標(エンコーダの実値)。これより遅ければ出力を上げ、速ければ下げる
 #define SPD_VALID_ENC 20         // エンコーダはよく 0 や途中の値を読むので、これ以上を読んだときだけ目標と比べる
 // 平地の速さの目安は、これ倍より速いサンプル(下り坂)ではほとんど更新しない(1/8 の速さ)。下り坂で目安が上がり、ブレーキが働かなくなっていた(data0084: 目安 9→15)
 #define SPD_REF_LEARN_MAX 1.3f
@@ -272,7 +277,7 @@
 #define SPD_UP_GAIN 5.0f
 #define SPD_UP_MAX 16
 #define SPD_UP_HANDLE_MAX 4      // 舵がこれ以下(ほぼ直線)のときだけ足す。カーブで足すと曲がり切れず線を外した(実車 data0045: 出力 88)
-#define SPD_UP_MOTOR_MAX 82      // 上り坂で足したあとの出力の上限(%)。88 にしたら、左レーン後の上りで 88 まで上げて坂の上で速すぎ、下りのカーブでふらついた(data0193, 0194)
+#define SPD_UP_MOTOR_MAX 90      // 上り坂で足したあとの出力の上限(%)。88 にしたら、左レーン後の上りで 88 まで上げて坂の上で速すぎ、下りのカーブでふらついた(data0193, 0194)
 #define SPD_UP_OVER_ZONE 4       // 場所のブレーキの区間では、その上限からこれだけまで足してよい
 // 場所のブレーキ。エンコーダは下り坂でも 16〜17 で頭打ちになる走りがある(data0007)ので、イベントからの時間で出力を抑える
 // 下りは左レーン復帰の 5〜6.5 秒後、落ちたカーブは右クランクの 5〜5.5 秒後(data0120〜0164 で 35 以上を読んだ場所)
@@ -298,7 +303,7 @@
 #define ZONE_RLANE_CURVE_MOTOR 84
 // 左レーンを抜けて 1.5〜4.7 秒の上り坂。速さの制御が上りでエンコーダが遅いと読んで出力を上限 88 まで上げ、
 // 坂の上で速すぎて下りのカーブでふらついて落ちた(実車 data0194, 0196)。上限を 88 にする前の 82 に抑える
-#define ZONE_LLANE_CLIMB_MOTOR 84 // 上り坂の加速が区間の上限に +4 まで足すので、実際は 82 まで
+#define ZONE_LLANE_CLIMB_MOTOR 90 // 上り坂の加速が区間の上限に +4 まで足すので、実際は 82 まで
 #define ZONE_START_MOTOR 80     // 走り始めから最初のイベントまでの出力の上限。下りの場所がイベントから分からないので全部抑える(data0014)
 // 左クランクのあとも、出た直後は出力を抑える。80 に戻って傾いたまま加速し、外へ落ちた(実車 data0086)
 #define ZONE_LCRANK_MS 1000
@@ -307,7 +312,7 @@
 #define LANE_RIGHT_START_LESS 1.0f
 #define ZONE_SLEW 0.1f           // 1ms に変える出力(%)
 // 最終の出力を下げるブレーキ。spdMotor を下げても、場所の上限より下には効かなかった(data0021: 31〜34 を読んでも出力 67 のまま線を外した)
-#define ZONE_BRAKE_ENC 30        // エンコーダの実値がこれ以上なら下げる
+#define ZONE_BRAKE_ENC 33        // エンコーダの実値がこれ以上なら下げる
 #define ZONE_BRAKE_RATE 0.3f     // 1ms に下げる出力(%)
 #define ZONE_BRAKE_MIN 50.0f     // 出力の下限(%)
 #define SPD_BRAKE_ENC 33         // 下り坂のブレーキ: エンコーダの実値がこれを超えたら強く下げる。35 だとカーブで 34 のまま入らず線を外した(data0161)
@@ -495,6 +500,7 @@ volatile signed int allDeviation[IMAGE_HEIGHT];
 volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う、23 行目の偏差の直近 3 フレームの中央値
 volatile float curveCap = 92.0f;   // カーブの曲がり具合で決めた出力の上限
 volatile signed int deviationMedianFar = 0; // 遠くの行(TRACE_FAR_ROW)の偏差の直近 3 フレームの中央値
+volatile float farScale = 1.0f; // 速さに合わせた遠くのゲインの倍率
 volatile signed int deviationD23 = 0; // 23 行目の偏差の 1 フレームの動き(通常トレースの D に使う)
 volatile bool laneTurnSeen = false; // 旋回中に遠くの行で新しい線を見つけた
 volatile bool laneLost = false; // レーンチェンジ中、手前の行のセンターラインがいったん切れたら true
@@ -1605,7 +1611,10 @@ void intTimer(void)
             }
             motorSpeed = (int)((spdMotor < zoneMotor) ? spdMotor : zoneMotor);
             {
-                float target = CURVE_TOP - CURVE_K * abs(deviationMedian23);
+                int curveDev = abs(deviationMedian23);
+                if (abs(deviationMedianFar) > curveDev)
+                    curveDev = abs(deviationMedianFar);
+                float target = CURVE_TOP - CURVE_K * curveDev;
                 if (target < CURVE_MIN)
                     target = CURVE_MIN;
                 if (target < curveCap)
@@ -1640,6 +1649,11 @@ void intTimer(void)
             logSpdRef = (int)(spdRef * 10);
         }
         motor(motorSpeed, motorSpeed);
+        farScale = spdFast / TRACE_FAR_SPD_REF;
+        if (farScale < 1.0f)
+            farScale = 1.0f;
+        if (farScale > TRACE_FAR_SCALE_MAX)
+            farScale = TRACE_FAR_SCALE_MAX;
         if ((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < crankLockMs)) && laneLocked)
         {
             myHandleVal = (int)(-laneLockX * LANE_LOCK_GAIN);
@@ -1655,7 +1669,7 @@ void intTimer(void)
         else if (traceTrap && abs(deviationMedian23) < TRACE_TRAP_DEV_MAX && abs(traceTrackX) >= TRACE_TRAP_FAR)
             myHandleVal = (int)(-traceTrackX * TRACE_TRAP_GAIN);
         else
-            myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : TRACE_P) + deviationMedianFar * TRACE_FAR_K + deviationD23 * TRACE_D;
+            myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : TRACE_P) + deviationMedianFar * TRACE_FAR_K * farScale + deviationD23 * TRACE_D;
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= 1120 * 200)
