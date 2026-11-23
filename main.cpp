@@ -91,6 +91,9 @@
 #define LINE_DETECT_WAIT_LCRANK_MS 1500
 // 片側だけ映った線の「行全体の明るい画素数」がこれ未満なら、ハーフではないので無視する
 #define HALF_N_MIN 85
+#define HALF_TO_CROSS_MS 36       // ハーフを読んでからこの時間(ms)以内に反対側が光ったらクロスに直す
+#define HALF_TO_CROSS_N_MIN 95
+#define HALF_TO_CROSS_OPP_MIN 26
 // レーンチェンジ(53〜55)で検出の行・中心線の行・偏差の行を手前に下げる行数
 #define LANE_ROW_DOWN 3 // 0 にすると右レーンが曲げすぎた(data0058, 0061)ので 3 に戻す
 // レーンチェンジの旋回(55)で、センターラインが見えても復帰してよくなる最短時間(ms)
@@ -264,10 +267,10 @@
 // 下りは左レーン復帰の 5〜6.5 秒後、落ちたカーブは右クランクの 5〜5.5 秒後(data0120〜0164 で 35 以上を読んだ場所)
 #define ZONE_LANE_FROM_MS 4700
 #define ZONE_LANE_TO_MS 6700
-#define ZONE_LANE_MOTOR 70
+#define ZONE_LANE_MOTOR 74
 // 左レーン後のカーブ(6.9〜9.3 秒)。出力 82 で入ると左右に揺れて落ちた(実車 data0125)
 #define ZONE_LCURVE_TO_MS 9500
-#define ZONE_LCURVE_MOTOR 70 // 72 では外へふくらんで落ちた(data0160)
+#define ZONE_LCURVE_MOTOR 74 // 72 では外へふくらんで落ちた(data0160)
 #define ZONE_CRANK_FROM_MS 0 // 右クランクを出てすぐ出力 68 に。0.5 秒まで 82 だと、出口すぐの左カーブ(0.5〜0.8 秒)を曲がり切れず落ちた(data0171)
 #define ZONE_CRANK_TO_MS 7500
 #define ZONE_CRANK_MOTOR 80 // D を入れたので再挑戦(D なしの 80 では右クランク 4〜6 秒後のカーブで落ちた: data0199, 0200)
@@ -1748,6 +1751,14 @@ void intTimer(void)
         // 中心線の帯が窓に寄ってきて片側だけ満たすことがあり、左レーンチェンジが「クロス→クランク」に化けた
         // (実車 data0051: 左を検出した直後に右だけ映った / data0056: 右の誤検出の直後に左が映った)。
         // クロスは左右が同じフレームで両方映ったとき(lineflag_cross)だけにする
+        // ただし、ハーフを読んで 36ms 以内に反対側が強く光ったら(反対側 26 以上・行全体 95 以上)、クロスが 2 コマに分かれて映ったとみなす。
+        // 速いとクロスの右と左が別のコマに映り、最初のコマだけでハーフと読んでレーンチェンジして落ちた(実車 data0226, 0228)。
+        // data0100〜0228 の 41 回この形になり、39 回は本物のクロス(今の処理でクロスにできていた)、残り 2 回が落ちた回で、本物のハーフは 0 回
+        if (cnt1 <= HALF_TO_CROSS_MS && logBrightTotal >= HALF_TO_CROSS_N_MIN && ((laneHandleVal < 0) ? logLeftCount : logRightCount) >= HALF_TO_CROSS_OPP_MIN)
+        {
+            pattern = 22;
+            break;
+        }
         if (lineflag_cross == 1 || logBrightTotal >= CROSS_N_MIN || (logLeftCount2 >= CROSS_NEAR_P52_MIN && logRightCount2 >= CROSS_NEAR_P52_MIN && logBrightTotal >= CROSS_NEAR_P52_N))
         {
             pattern = 22;
