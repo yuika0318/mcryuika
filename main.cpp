@@ -162,6 +162,16 @@
 #define CURVE_K 0.15f             // 0.4 では 1 周 2 秒遅くなり、正確さも変わらなかった(data0209)。極端に曲がったときだけ下げる
 #define CURVE_MIN 76.0f
 #define CURVE_RELEASE 0.03f       // 1ms に戻す出力(%)
+// 通常トレース中もセンターラインを 1 本追い続け、線が 2 本映って真ん中に線がない(センターラインと縁の間に入り込んだ)ときは、
+// 追っている線に向けて舵を切る。偏差は 2 本の真ん中を指して舵が 0 になり、ずれたまま走ってクロスやハーフを読み違えた
+// (実車 data0218: 右レーン後のカーブでずれ、右クランク手前のクロスのあと左クランクと読んだ。ほかに data0186, 0190 など)
+#define TRACE_TRACK_NEAR 30       // この範囲に線が 1 本だけあれば、それをセンターラインとして追い直す
+#define TRACE_TRACK_JUMP 50       // 1 フレームでこれより離れた線には乗り換えない
+#define TRACE_TRAP_GAIN 0.22f     // 入り込んだときに、追っている線へ切る舵のゲイン
+// 入り込んだとみなすのは、偏差が小さい(舵がほとんど切れていない)のに、追っている線が遠いときだけ。
+// カーブで縁が映っただけのときは、ふだんの追い方のほうが強く切れている(data0204, 0213, 0214 で偏差 50〜64)ので邪魔しない
+#define TRACE_TRAP_DEV_MAX 30
+#define TRACE_TRAP_FAR 40
 #define CRANK_LOCK_MS 1200
 // 左クランクの出口でも線をつかむ。曲がったあと左端のセンターラインと右の縁が映り、偏差が中間を指して寄せきれず外へ落ちた(実車 data0164, 0165)
 // 左クランクは右寄りすぎる線(縁)をつかまない
@@ -463,6 +473,9 @@ volatile bool laneLost = false; // レーンチェンジ中、手前の行のセ
 volatile int laneCutMin = 0; // 53 で曲げ始めるまでの最低の待ち時間(ms)
 volatile int laneLockX = 0;       // 復帰後に追っている線の位置(画像の中心から、右が正)
 volatile int laneLockD = 0;        // 追っている線の 1 フレームの動き(右が正)
+volatile int traceTrackX = 0;      // 通常トレース中に追っているセンターラインの位置(60 行目、右が正)
+volatile bool traceTrackValid = false;
+volatile bool traceTrap = false;   // 線が 2 本映って真ん中に線がない
 volatile bool laneLocked = false; // 線をつかんだら true
 volatile int crankLeftMs = CRANK_LEFT_MS; // 今回の左クランクの時間(ms)
 volatile bool crankNewSeen = false;  // クランク中に新しい線が曲がった側の端から入ってきた
@@ -1582,6 +1595,8 @@ void intTimer(void)
                     myHandleVal = -LANE_LOCK_HANDLE_LIM;
             }
         }
+        else if (traceTrap && abs(deviationMedian23) < TRACE_TRAP_DEV_MAX && abs(traceTrackX) >= TRACE_TRAP_FAR)
+            myHandleVal = (int)(-traceTrackX * TRACE_TRAP_GAIN);
         else
             myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : TRACE_P) + deviationMedianFar * TRACE_FAR_K + deviationD23 * TRACE_D;
         handle(myHandleVal);
@@ -2517,6 +2532,59 @@ void createLineFlag(int rowNum)
     }
     // lineflag_left = leftCount > crossCountThreshold / 2;
     // lineflag_right = rightCount > crossCountThreshold / 2;
+    // 通常トレース中は、センターラインを 1 本追い続ける(線が 2 本映ったときに、どちらがセンターラインか分かるように)
+    if (pattern == 11)
+    {
+        int bands[8];
+        int nb = 0;
+        int x = 0;
+        while (x < IMAGE_WIDTH)
+        {
+            if (getImage(x, LANE_ROW_SCAN) > brightnessThreshold)
+            {
+                int start = x;
+                while (x < IMAGE_WIDTH && getImage(x, LANE_ROW_SCAN) > brightnessThreshold)
+                {
+                    x++;
+                }
+                int width = x - start;
+                if (width >= 8 && width <= 70 && nb < 8)
+                    bands[nb++] = (start + x) / 2 - IMAGE_CENTER;
+            }
+            else
+            {
+                x++;
+            }
+        }
+        int nearCount = 0;
+        for (int i = 0; i < nb; i++)
+        {
+            if (abs(bands[i]) <= TRACE_TRACK_NEAR)
+                nearCount++;
+        }
+        if (nb == 1 && nearCount == 1)
+        {
+            traceTrackX = bands[0];
+            traceTrackValid = true;
+        }
+        else if (traceTrackValid)
+        {
+            int pick = 999;
+            for (int i = 0; i < nb; i++)
+            {
+                if (abs(bands[i] - traceTrackX) <= TRACE_TRACK_JUMP && (pick == 999 || abs(bands[i] - traceTrackX) < abs(pick - traceTrackX)))
+                    pick = bands[i];
+            }
+            if (pick != 999)
+                traceTrackX = pick;
+        }
+        traceTrap = traceTrackValid && nb >= 2 && nearCount == 0;
+    }
+    else
+    {
+        traceTrackValid = false;
+        traceTrap = false;
+    }
     // レーンの旋回中は、遠くの行で新しい線が曲がった側の端から入ってくるのを探す
     if (pattern == 55 && cnt1 >= LANE_MIN_MS)
     {
