@@ -91,13 +91,6 @@
 #define LINE_DETECT_WAIT_LCRANK_MS 1500
 // 片側だけ映った線の「行全体の明るい画素数」がこれ未満なら、ハーフではないので無視する
 #define HALF_N_MIN 85
-// ハーフを読んだら、それまでの出力に応じて少しだけ逆転ブレーキをかけ、レーンチェンジに入る速さをそろえる。
-// 速く入ると同じ旋回でも寄り切る前に出口へ着き、奥の結束バンドに近づいた(動画 229)
-// ブレーキの時間 = (ハーフ直前の出力 - HALF_BRAKE_FROM) × HALF_BRAKE_K ms、最大 HALF_BRAKE_MAX ms
-#define HALF_BRAKE_FROM 70
-#define HALF_BRAKE_K 3
-#define HALF_BRAKE_MAX 60
-#define HALF_BRAKE_POWER 50       // 逆転の強さ(%)
 #define HALF_TO_CROSS_MS 36       // ハーフを読んでからこの時間(ms)以内に反対側が光ったらクロスに直す
 #define HALF_TO_CROSS_N_MIN 95
 #define HALF_TO_CROSS_OPP_MIN 26
@@ -325,6 +318,9 @@
 #define CRANK_APPROACH_ENC 25     // 曲げ始めの目標の速さ(エンコーダ。完走した回の曲げ始めは 23〜27)
 #define CRANK_APPROACH_K 7       // 目標より 1 速いごとに出力をこれだけ下げる
 #define CRANK_APPROACH_MIN -40    // 下げる下限(マイナスは逆転のブレーキ)
+// レーンチェンジの手前(ハーフを読んでから曲げ始めるまで)も、決まった速さにそろえる。旋回は決まった時間(右 133ms・左 150ms)なので、
+// 入る速さがそろえば毎回同じだけ寄る。以前はハーフ直前の出力でブレーキの長さを決めていたが、出力と速さは場所でずれる
+#define LANE_APPROACH_ENC 22      // 曲げ始めの目標の速さ(完走した data0230 の曲げ始めは 20〜24)
 #define ENC_VALID_MIN 4          // エンコーダがこれ未満を読んだら数え損ねとみなす
 #define ENC_HOLD_MS 500          // 数え損ねのとき、直前の値を使い続ける最長の時間(ms。これより長く 0 なら本当に止まったとみる)
 #define SPD_MOTOR_MAX 95         // 出力の上限(%)。86 だと速すぎてカーブで線を外した(data0145)
@@ -376,7 +372,7 @@ int check_rightline(void);
 int check_leftline(void);
 void led_out(int led);
 unsigned char pushsw_get(void);
-int crankApproachMotor(int base); // クランク手前で、速さをそろえるための出力
+int crankApproachMotor(int base, int target); // クランク・レーンチェンジの手前で、速さをそろえるための出力
 void motor(int accele_l, int accele_r);
 void handle(int angle);
 void handleFine(float angle);
@@ -508,8 +504,6 @@ volatile int laneLockD = 0;        // 追っている線の 1 フレームの動
 volatile int traceTrackX = 0;      // 通常トレース中に追っているセンターラインの位置(60 行目、右が正)
 volatile bool traceTrackValid = false;
 volatile bool traceTrap = false;   // 線が 2 本映って真ん中に線がない
-volatile int lastTraceMotor = 70;  // 通常トレースで最後に出した出力(ハーフのブレーキの長さに使う)
-volatile int halfBrakeMs = 0;      // 今回のハーフで逆転ブレーキをかける時間(ms)
 volatile bool laneLocked = false; // 線をつかんだら true
 volatile int crankLeftMs = CRANK_LEFT_MS; // 今回の左クランクの時間(ms)
 volatile int crankTrackX = 0;        // クランク中に追っている新しい線の位置
@@ -1646,7 +1640,6 @@ void intTimer(void)
             logSpdRef = (int)(spdRef * 10);
         }
         motor(motorSpeed, motorSpeed);
-        lastTraceMotor = motorSpeed;
         if ((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < crankLockMs)) && laneLocked)
         {
             myHandleVal = (int)(-laneLockX * LANE_LOCK_GAIN);
@@ -1687,7 +1680,7 @@ void intTimer(void)
         // motor(0, 0);
         // break;
         {
-            int mp = crankApproachMotor(60);
+            int mp = crankApproachMotor(60, CRANK_APPROACH_ENC);
             motor(mp, mp);
         }
         myHandleVal = allDeviation[20] * 0.2;
@@ -1754,7 +1747,7 @@ void intTimer(void)
             pattern = 11;
         }
         {
-            int mp = crankApproachMotor(45);
+            int mp = crankApproachMotor(45, CRANK_APPROACH_ENC);
             motor(mp, mp);
         }
         myHandleVal = allDeviation[20] * 0.2;
@@ -1798,11 +1791,6 @@ void intTimer(void)
         // ハーフライン検出時の処理
         led_m(100, 0, 1, 0);
         pattern = 52;
-        halfBrakeMs = (lastTraceMotor - HALF_BRAKE_FROM) * HALF_BRAKE_K;
-        if (halfBrakeMs < 0)
-            halfBrakeMs = 0;
-        if (halfBrakeMs > HALF_BRAKE_MAX)
-            halfBrakeMs = HALF_BRAKE_MAX;
 
         cnt1 = 0;
         break;
@@ -1810,10 +1798,10 @@ void intTimer(void)
     case 52:
         // ハーフラインを読み飛ばす
 
-        if (cnt1 < halfBrakeMs)
-            motor(-HALF_BRAKE_POWER, -HALF_BRAKE_POWER);
-        else
-            motor(40, 40);
+        {
+            int mp = crankApproachMotor(40, LANE_APPROACH_ENC);
+            motor(mp, mp);
+        }
         myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * LANE_GAIN_52; // 偏差の行も近くにする。近くを見ているのでゲインを下げた(先輩のアドバイス。元 0.32)
         handle(myHandleVal);
         if (cnt1 >= lineSkipDistance && !lineflag_left && !lineflag_right)
@@ -1911,7 +1899,10 @@ void intTimer(void)
             laneTurnSeen = false;
             break;
         }
-        motor(60, 60);
+        {
+            int mp = crankApproachMotor(60, LANE_APPROACH_ENC);
+            motor(mp, mp);
+        }
         myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * LANE_GAIN_53; // 偏差の行も近くにする。近くを見ているのでゲインを下げた(先輩のアドバイス。元 0.2)
         handle(myHandleVal);
         
@@ -2039,7 +2030,7 @@ unsigned char pushsw_get(void)
 //------------------------------------------------------------------//
 // クランクの手前の出力。エンコーダが目標より速ければ、その分だけ下げる(下げすぎたら逆転のブレーキ)。
 // エンコーダが 0〜3 を読んだコマは数え損ねとみなし、直前の値を使う
-int crankApproachMotor(int base)
+int crankApproachMotor(int base, int target)
 {
     static int encGoodA = 0;
     int e = encoder.getCnt();
@@ -2048,8 +2039,8 @@ int crankApproachMotor(int base)
     else
         e = encGoodA;
     int m = base;
-    if (e > CRANK_APPROACH_ENC)
-        m = base - (e - CRANK_APPROACH_ENC) * CRANK_APPROACH_K;
+    if (e > target)
+        m = base - (e - target) * CRANK_APPROACH_K;
     if (m < CRANK_APPROACH_MIN)
         m = CRANK_APPROACH_MIN;
     return m;
