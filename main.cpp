@@ -222,6 +222,11 @@
 #define CRANK_END_ONE_LINE_LEFT_MS 420 // 線が 1 本しか映らないときは、この時間まで回す
 // 左クランクで外へ落ちた 5 回(data0207, 0215, 0218, 0222, 0231)は、どれも出口で線が 1 本以下で、334〜467ms。
 // 落ちなかった回は、ほぼすべて出口で線が 2 本(内側の線 約 -45、外側の線 約 +65)映っていた
+// 左クランクで、決め打ちの時間になっても回し終わりが決まらず(内側から新しい線が入ってきたが、まだ真ん中まで来ていない)なら、
+// 内側(-35 より左)と外側(CRANK_END_OUTER より右)の 2 本の線がそろって見えるまで、最大 CRANK_LEFT_MORE_MS だけ回し続ける。
+// 完走した回は、決め打ちの時間で終わっても出口で 2 本見えていた(-51 と +60 など)。曲げ始めで車が右を向いていた回(曲げ始めの線の位置 -17〜-31、ふだんは -12〜+4)は、
+// 467ms で回すのをやめて回り足りず、出口でも左へ切り続けて外へ寄った(data0246, 0257, 0260)
+#define CRANK_LEFT_MORE_MS 80
 #define CRANK_END_EXTEND_MS 60    // 線が来なくても、決め打ちの時間にこれだけ足したらやめる(ms)
 // 右クランクの時間(ms)。入口の速度がほぼ 0 のときは回りが足りなかった(実車 data0030)
 #define CRANK_RIGHT_MS 400
@@ -531,6 +536,7 @@ volatile bool laneLocked = false; // 線をつかんだら true
 volatile int crankLeftMs = CRANK_LEFT_MS; // 今回の左クランクの時間(ms)
 volatile int crankTrackX = 0;        // クランク中に追っている新しい線の位置
 volatile bool crankTrackValid = false;
+volatile bool crankBothSeen = false; // 左クランクで、内側と外側の 2 本の線がそろって見えている
 volatile int crankLockMs = CRANK_LOCK_MS; // 今回のクランクのあと、線を追いかける時間(ms)
 volatile bool crankNewSeen = false;  // クランク中に新しい線が曲がった側の端から入ってきた
 volatile bool crankEndReady = false; // 新しい線が真ん中寄りまで来た(回すのをやめてよい)
@@ -1813,7 +1819,7 @@ void intTimer(void)
 
         led_m(100, 1, 0, 1);
         // 左クランクは出口の偏差が +36〜+64 と曲がり不足が続いたため(data0049, 0059, 0062, 0073)、410ms から 460ms に延ばした
-        if ((cnt1 >= CRANK_END_MIN_LEFT_MS && crankEndReady) || cnt1 >= crankLeftMs + CRANK_END_EXTEND_MS)
+        if ((cnt1 >= CRANK_END_MIN_LEFT_MS && crankEndReady) || cnt1 >= crankLeftMs + CRANK_END_EXTEND_MS + (!crankBothSeen ? CRANK_LEFT_MORE_MS : 0))
         {
             //while(1) motor(0, 0);
             encoder.clear();
@@ -2833,6 +2839,8 @@ void createLineFlag(int rowNum)
             else if (crankNewSeen && maxC <= CRANK_END_X)
                 crankEndReady = true;
         }
+        if (pattern == 31)
+            crankBothSeen = (minC != 999 && minC <= -35 && maxC >= CRANK_END_OUTER);
         if (pattern == 31 && minC != 999)
         {
             if (minC <= -CRANK_END_SEEN)
