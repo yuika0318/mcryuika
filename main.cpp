@@ -95,8 +95,8 @@
 // 速く入ると同じ旋回でも寄り切る前に出口へ着き、奥の結束バンドに近づいた(動画 229)
 // ブレーキの時間 = (ハーフ直前の出力 - HALF_BRAKE_FROM) × HALF_BRAKE_K ms、最大 HALF_BRAKE_MAX ms
 #define HALF_BRAKE_FROM 70
-#define HALF_BRAKE_K 2
-#define HALF_BRAKE_MAX 40
+#define HALF_BRAKE_K 3
+#define HALF_BRAKE_MAX 60
 #define HALF_BRAKE_POWER 50       // 逆転の強さ(%)
 #define HALF_TO_CROSS_MS 36       // ハーフを読んでからこの時間(ms)以内に反対側が光ったらクロスに直す
 #define HALF_TO_CROSS_N_MIN 95
@@ -170,9 +170,9 @@
 // カーブの曲がり具合(23 行目の偏差の大きさ)に合わせて出力の上限を下げる。場所や時間で決めた上限では、電池や速さで
 // 同じカーブでも曲がり切れたり外れたりした(実車 data0199, 0200, 0208)。直線(偏差が小さい)では上限 92 のまま速く走る
 // 上限 = CURVE_TOP - CURVE_K × |偏差|。偏差が増えたらすぐ下げ、減ったら CURVE_RELEASE ずつゆっくり戻す
-#define CURVE_TOP 95.0f
+#define CURVE_TOP 92.0f
 #define CURVE_K 0.15f             // 0.4 では 1 周 2 秒遅くなり、正確さも変わらなかった(data0209)。極端に曲がったときだけ下げる
-#define CURVE_MIN 79.0f
+#define CURVE_MIN 76.0f
 #define CURVE_RELEASE 0.03f       // 1ms に戻す出力(%)
 // 通常トレース中もセンターラインを 1 本追い続け、線が 2 本映って真ん中に線がない(センターラインと縁の間に入り込んだ)ときは、
 // 追っている線に向けて舵を切る。偏差は 2 本の真ん中を指して舵が 0 になり、ずれたまま走ってクロスやハーフを読み違えた
@@ -285,28 +285,28 @@
 // 下りは左レーン復帰の 5〜6.5 秒後、落ちたカーブは右クランクの 5〜5.5 秒後(data0120〜0164 で 35 以上を読んだ場所)
 #define ZONE_LANE_FROM_MS 4700
 #define ZONE_LANE_TO_MS 6700
-#define ZONE_LANE_MOTOR 81
+#define ZONE_LANE_MOTOR 78
 // 左レーン後のカーブ(6.9〜9.3 秒)。出力 82 で入ると左右に揺れて落ちた(実車 data0125)
 #define ZONE_LCURVE_TO_MS 9500
-#define ZONE_LCURVE_MOTOR 81 // 72 では外へふくらんで落ちた(data0160)
+#define ZONE_LCURVE_MOTOR 78 // 72 では外へふくらんで落ちた(data0160)
 #define ZONE_CRANK_FROM_MS 0 // 右クランクを出てすぐ出力 68 に。0.5 秒まで 82 だと、出口すぐの左カーブ(0.5〜0.8 秒)を曲がり切れず落ちた(data0171)
 #define ZONE_CRANK_TO_MS 7500
-#define ZONE_CRANK_MOTOR 83 // D を入れたので再挑戦(D なしの 80 では右クランク 4〜6 秒後のカーブで落ちた: data0199, 0200)
+#define ZONE_CRANK_MOTOR 80 // D を入れたので再挑戦(D なしの 80 では右クランク 4〜6 秒後のカーブで落ちた: data0199, 0200)
 // 右クランクを出て 2.6 秒までの S カーブ(1.2 秒から左、続けて右)は 72 にする。76 では大きく振られ、
 // センターラインと縁が 1 本ずつ映って舵が 0 になり外へ出た(実車 data0190)。完走した回(data0191)も振れは大きかった
 #define ZONE_CRANK_EARLY_TO_MS 2600
-#define ZONE_CRANK_EARLY_MOTOR 79
+#define ZONE_CRANK_EARLY_MOTOR 76
 // レーンチェンジ復帰の直後は線を取り直す間だけ遅くする。出力 80 のままだと舵が振れた(data0016)
 #define ZONE_RECOVER_MS 1500
-#define ZONE_RECOVER_MOTOR 77
+#define ZONE_RECOVER_MOTOR 74
 // 右レーンを抜けて 1.5〜3.2 秒の S カーブ。出力 82 で大きく振られ、センターラインとコースの縁が 1 本ずつ映って
 // 偏差が真ん中(0)を指し、舵 0 のまま外へ出た(実車 data0186)
 #define ZONE_RLANE_CURVE_TO_MS 3200
-#define ZONE_RLANE_CURVE_MOTOR 81
+#define ZONE_RLANE_CURVE_MOTOR 78
 // 左レーンを抜けて 1.5〜4.7 秒の上り坂。速さの制御が上りでエンコーダが遅いと読んで出力を上限 88 まで上げ、
 // 坂の上で速すぎて下りのカーブでふらついて落ちた(実車 data0194, 0196)。上限を 88 にする前の 82 に抑える
-#define ZONE_LLANE_CLIMB_MOTOR 81 // 上り坂の加速が区間の上限に +4 まで足すので、実際は 82 まで
-#define ZONE_START_MOTOR 79     // 走り始めから最初のイベントまでの出力の上限。下りの場所がイベントから分からないので全部抑える(data0014)
+#define ZONE_LLANE_CLIMB_MOTOR 78 // 上り坂の加速が区間の上限に +4 まで足すので、実際は 82 まで
+#define ZONE_START_MOTOR 76     // 走り始めから最初のイベントまでの出力の上限。下りの場所がイベントから分からないので全部抑える(data0014)
 // 左クランクのあとも、出た直後は出力を抑える。80 に戻って傾いたまま加速し、外へ落ちた(実車 data0086)
 #define ZONE_LCRANK_MS 1000
 #define ZONE_LCRANK_MOTOR 74
@@ -321,7 +321,7 @@
 #define SPD_BRAKE_RATE 0.03f     // 超えた 1 につき、1ms に下げる出力(%)
 #define ENC_VALID_MIN 4          // エンコーダがこれ未満を読んだら数え損ねとみなす
 #define ENC_HOLD_MS 500          // 数え損ねのとき、直前の値を使い続ける最長の時間(ms。これより長く 0 なら本当に止まったとみる)
-#define SPD_MOTOR_MAX 95         // 出力の上限(%)。86 だと速すぎてカーブで線を外した(data0145)
+#define SPD_MOTOR_MAX 92         // 出力の上限(%)。86 だと速すぎてカーブで線を外した(data0145)
 
 //------------------------------------------------------------------//
 // Constructor
