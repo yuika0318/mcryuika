@@ -319,6 +319,12 @@
 #define ZONE_BRAKE_MIN 50.0f     // 出力の下限(%)
 #define SPD_BRAKE_ENC 33         // 下り坂のブレーキ: エンコーダの実値がこれを超えたら強く下げる。35 だとカーブで 34 のまま入らず線を外した(data0161)
 #define SPD_BRAKE_RATE 0.03f     // 超えた 1 につき、1ms に下げる出力(%)
+// クランクの手前(クロスを読んでから曲げ始めるまで)は、エンコーダを見て、決まった速さになるよう少しブレーキをかける。
+// 速さがそろえば、曲げ始めのタイミングは同じでよく、ほかの場所を速くしてもクランクは変わらない。
+// 上限を +3 したら曲げ始めの速さが 24〜26 → 29〜30 に上がり、曲がり始めが奥になって外へ落ちた(data0236, 0237)
+#define CRANK_APPROACH_ENC 25     // 曲げ始めの目標の速さ(エンコーダ。完走した回の曲げ始めは 23〜27)
+#define CRANK_APPROACH_K 10       // 目標より 1 速いごとに出力をこれだけ下げる
+#define CRANK_APPROACH_MIN -40    // 下げる下限(マイナスは逆転のブレーキ)
 #define ENC_VALID_MIN 4          // エンコーダがこれ未満を読んだら数え損ねとみなす
 #define ENC_HOLD_MS 500          // 数え損ねのとき、直前の値を使い続ける最長の時間(ms。これより長く 0 なら本当に止まったとみる)
 #define SPD_MOTOR_MAX 92         // 出力の上限(%)。86 だと速すぎてカーブで線を外した(data0145)
@@ -370,6 +376,7 @@ int check_rightline(void);
 int check_leftline(void);
 void led_out(int led);
 unsigned char pushsw_get(void);
+int crankApproachMotor(int base); // クランク手前で、速さをそろえるための出力
 void motor(int accele_l, int accele_r);
 void handle(int angle);
 void handleFine(float angle);
@@ -1679,7 +1686,10 @@ void intTimer(void)
         // クロスラインを読み飛ばす
         // motor(0, 0);
         // break;
-        motor(60, 60);
+        {
+            int mp = crankApproachMotor(60);
+            motor(mp, mp);
+        }
         myHandleVal = allDeviation[20] * 0.2;
         handle(myHandleVal);
         if (cnt1>= 130 && !lineflag_left && !lineflag_right)
@@ -1743,7 +1753,10 @@ void intTimer(void)
         {
             pattern = 11;
         }
-        motor(45, 45);
+        {
+            int mp = crankApproachMotor(45);
+            motor(mp, mp);
+        }
         myHandleVal = allDeviation[20] * 0.2;
         handle(myHandleVal);
         break;
@@ -2024,6 +2037,24 @@ unsigned char pushsw_get(void)
 // Arguments: motor:-100 to 100
 // Here, 0 is stop, 100 is forward, -100 is reverse
 //------------------------------------------------------------------//
+// クランクの手前の出力。エンコーダが目標より速ければ、その分だけ下げる(下げすぎたら逆転のブレーキ)。
+// エンコーダが 0〜3 を読んだコマは数え損ねとみなし、直前の値を使う
+int crankApproachMotor(int base)
+{
+    static int encGoodA = 0;
+    int e = encoder.getCnt();
+    if (e >= ENC_VALID_MIN)
+        encGoodA = e;
+    else
+        e = encGoodA;
+    int m = base;
+    if (e > CRANK_APPROACH_ENC)
+        m = base - (e - CRANK_APPROACH_ENC) * CRANK_APPROACH_K;
+    if (m < CRANK_APPROACH_MIN)
+        m = CRANK_APPROACH_MIN;
+    return m;
+}
+
 void motor(int accele_l, int accele_r)
 {
     int sw_data;
