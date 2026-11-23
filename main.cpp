@@ -99,8 +99,8 @@
 // レーンチェンジの旋回(55)で、センターラインが見えても復帰してよくなる最短時間(ms)
 #define LANE_MIN_MS 95 // ハンドルのキープ時間。舵を大きくして短く曲げ、早く横へ出る(バーに触れないため)
 // 旋回の最長の時間(ms)。キープ時間より長くする。長いと曲げすぎる
-#define LANE_MAX_MS_RIGHT 135
-#define LANE_MAX_MS_LEFT 150
+#define LANE_MAX_MS_RIGHT 145 // 速くしたら寄り切る前に出口へ着き、奥の結束バンドに左側が近づいた(動画 229)
+#define LANE_MAX_MS_LEFT 160 // 右と同じく、奥の結束バンドに近づいた(目視)
 // 右レーンは 53 で最低これだけ待ってから曲げ始める(ms)。切れ目を早く読むと曲げ始めが早すぎ、左の線を取った
 // (実車 data0110, 0111, 0138: 84〜85ms で失敗。data0104, 0107, 0108, 0139: 102〜119ms で成功)
 #define LANE_CUT_MIN_RIGHT 100
@@ -267,10 +267,10 @@
 // 下りは左レーン復帰の 5〜6.5 秒後、落ちたカーブは右クランクの 5〜5.5 秒後(data0120〜0164 で 35 以上を読んだ場所)
 #define ZONE_LANE_FROM_MS 4700
 #define ZONE_LANE_TO_MS 6700
-#define ZONE_LANE_MOTOR 74
+#define ZONE_LANE_MOTOR 78
 // 左レーン後のカーブ(6.9〜9.3 秒)。出力 82 で入ると左右に揺れて落ちた(実車 data0125)
 #define ZONE_LCURVE_TO_MS 9500
-#define ZONE_LCURVE_MOTOR 74 // 72 では外へふくらんで落ちた(data0160)
+#define ZONE_LCURVE_MOTOR 78 // 72 では外へふくらんで落ちた(data0160)
 #define ZONE_CRANK_FROM_MS 0 // 右クランクを出てすぐ出力 68 に。0.5 秒まで 82 だと、出口すぐの左カーブ(0.5〜0.8 秒)を曲がり切れず落ちた(data0171)
 #define ZONE_CRANK_TO_MS 7500
 #define ZONE_CRANK_MOTOR 80 // D を入れたので再挑戦(D なしの 80 では右クランク 4〜6 秒後のカーブで落ちた: data0199, 0200)
