@@ -158,7 +158,10 @@
 // éãã»ã©é ããå¼·ãè¦ããé ãã®ã²ã¤ã³ = TRACE_FAR_K Ã (éã / TRACE_FAR_SPD_REF)ãTRACE_FAR_SCALE_MAX åã¾ã§ã
 // éã 25(ä»ã¾ã§ã®å¹³å)ã§ä»ã¾ã§ã¨åããéããªãã¨ãåãæéã§åã®ã«ã¼ãã«çãã®ã§ãæ©ãã«åãå§ãã
 #define TRACE_FAR_SPD_REF 25.0f
-#define TRACE_FAR_SCALE_MAX 1.5f
+#define TRACE_GAIN_SPAN 10.0f     // 速さ 25 からこれだけ速くなったら最大
+#define TRACE_NEAR_CUT 0.35f      // 手前のゲインを最大でこの割合だけ下げる(0.18 → 0.117)
+#define TRACE_FAR_ADD 1.0f        // 遠くのゲインを最大でこの割合だけ上げる(0.08 → 0.16)
+#define TRACE_D_ADD 0.5f          // D を最大でこの割合だけ上げる(0.4 → 0.6)
 // ã«ã¼ãã®æ¸éããæåã®è¡ã¨é ãã®è¡ã®å¤§ããã»ãã§æ±ºãã(ã«ã¼ãã«å¥ãåããå°ãè½ã¨ã)
 // 近くのゲイン。遠くの項を足したぶん下げて、合計(0.26)を元の 0.242 に近くする。0.242 + 0.10 では舵が強すぎ、
 // クランクの手前で振れてクランクの線を見つけられなかった(data0210, 0211)
@@ -227,6 +230,10 @@
 #define CRANK_RIGHT_FAST_MS 400
 // 片側だけの判定でも、行全体の明るい画素数がこれ以上ならクロスとして扱う。本物のハーフは 107 以下(p52 の途中は 104 以下)
 // クロスは 2 フレームに割れて片側ずつ映ることがある(実車 data0143: 左 12・右 29・107 のあと 左 29・右 26・116)
+// 10 行手前の行が左右とも光ってもクロスにしないとき: 検出の行ではハーフがはっきり(行全体 HALF_N_MIN 以上、片側だけ HALF_LINE_MIN 以上)映り、
+// 8 行で数えた行全体が CROSS_N8_MIN 未満。data0246 は右ハーフ(左 20・右 29、8 行で 110)を手前の行(左 22・右 28)だけでクロスと読み、落ちた。
+// data0235〜0247 で 8 行の数は、本物のクロス 129〜157、ハーフ 99〜110
+#define CROSS_N8_MIN 120
 #define CROSS_N_MIN 108
 // 通常トレース(11)で、10 行手前の行の左右がどちらもこれ以上なら、クロスとして扱う。p52 では使わない
 // (実車 data0104: 本物の左ハーフの次のフレームで手前の行が左右 29・28 になり、クロスに化けて左レーンが読めなかった)
@@ -500,6 +507,7 @@ volatile signed int allDeviation[IMAGE_HEIGHT];
 volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う、23 行目の偏差の直近 3 フレームの中央値
 volatile float curveCap = 92.0f;   // カーブの曲がり具合で決めた出力の上限
 volatile signed int deviationMedianFar = 0; // 遠くの行(TRACE_FAR_ROW)の偏差の直近 3 フレームの中央値
+volatile float nearScale = 1.0f, dScale = 1.0f; // 速さに合わせた手前・D のゲインの倍率
 volatile float farScale = 1.0f; // 速さに合わせた遠くのゲインの倍率
 volatile signed int deviationD23 = 0; // 23 行目の偏差の 1 フレームの動き(通常トレースの D に使う)
 volatile bool laneTurnSeen = false; // 旋回中に遠くの行で新しい線を見つけた
@@ -1470,7 +1478,8 @@ void intTimer(void)
         if (cnt1 > ((zoneKind == 2) ? LINE_DETECT_WAIT_LLANE_MS : (zoneKind == 4) ? LINE_DETECT_WAIT_LANE_MS : ((zoneKind == 5) ? LINE_DETECT_WAIT_LCRANK_MS : (zoneKind == 1) ? LINE_DETECT_WAIT_RCRANK_MS : LINE_DETECT_WAIT_MS)))
         {
             if (!lineflag_cross && (((lineflag_left || lineflag_right) && logBrightTotal >= CROSS_N_MIN) ||
-                                    (logLeftCount2 >= CROSS_NEAR_MIN && logRightCount2 >= CROSS_NEAR_MIN)))
+                                    (logLeftCount2 >= CROSS_NEAR_MIN && logRightCount2 >= CROSS_NEAR_MIN &&
+                                     !(logBrightTotal >= HALF_N_MIN && logBrightTotal8 < CROSS_N8_MIN && ((logLeftCount < HALF_LINE_MIN) != (logRightCount < HALF_LINE_MIN))))))
             {
                 lineflag_cross = true;
                 lineflag_left = false;
@@ -1649,11 +1658,18 @@ void intTimer(void)
             logSpdRef = (int)(spdRef * 10);
         }
         motor(motorSpeed, motorSpeed);
-        farScale = spdFast / TRACE_FAR_SPD_REF;
-        if (farScale < 1.0f)
-            farScale = 1.0f;
-        if (farScale > TRACE_FAR_SCALE_MAX)
-            farScale = TRACE_FAR_SCALE_MAX;
+        {
+            // 速いほど、手前の偏差のゲインを下げて遠くのゲインを上げ、D(揺れ止め)を強くする。速さ 25 で今までどおり、35 で最大。
+            // 速さ 35 で手前・遠く・D を同じ割合で強くしていたら、S 字で偏差 ±60 の揺れが止まらず外れた(data0247)
+            float w = (spdFast - TRACE_FAR_SPD_REF) / TRACE_GAIN_SPAN;
+            if (w < 0.0f)
+                w = 0.0f;
+            if (w > 1.0f)
+                w = 1.0f;
+            nearScale = 1.0f - TRACE_NEAR_CUT * w;
+            farScale = 1.0f + TRACE_FAR_ADD * w;
+            dScale = 1.0f + TRACE_D_ADD * w;
+        }
         if ((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < crankLockMs)) && laneLocked)
         {
             myHandleVal = (int)(-laneLockX * LANE_LOCK_GAIN);
@@ -1669,7 +1685,7 @@ void intTimer(void)
         else if (traceTrap && abs(deviationMedian23) < TRACE_TRAP_DEV_MAX && abs(traceTrackX) >= TRACE_TRAP_FAR)
             myHandleVal = (int)(-traceTrackX * TRACE_TRAP_GAIN);
         else
-            myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : TRACE_P) + deviationMedianFar * TRACE_FAR_K * farScale + deviationD23 * TRACE_D;
+            myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : TRACE_P * nearScale) + deviationMedianFar * TRACE_FAR_K * farScale + deviationD23 * TRACE_D * dScale;
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= 1120 * 200)
