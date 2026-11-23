@@ -158,10 +158,6 @@
 // éãã»ã©é ããå¼·ãè¦ããé ãã®ã²ã¤ã³ = TRACE_FAR_K Ã (éã / TRACE_FAR_SPD_REF)ãTRACE_FAR_SCALE_MAX åã¾ã§ã
 // éã 25(ä»ã¾ã§ã®å¹³å)ã§ä»ã¾ã§ã¨åããéããªãã¨ãåãæéã§åã®ã«ã¼ãã«çãã®ã§ãæ©ãã«åãå§ãã
 #define TRACE_FAR_SPD_REF 25.0f
-// カーブでは偏差が -44 まで広がっても舵が 12〜14 しか出ず、外へふくらんだまま回っていた(data0241)。
-// 偏差が TRACE_CURVE_FROM を超えた分だけ、舵を足す(直線の小さなずれには効かせない)
-#define TRACE_CURVE_FROM 15
-#define TRACE_CURVE_K 0.12f
 #define TRACE_FAR_SCALE_MAX 1.5f
 // ã«ã¼ãã®æ¸éããæåã®è¡ã¨é ãã®è¡ã®å¤§ããã»ãã§æ±ºãã(ã«ã¼ãã«å¥ãåããå°ãè½ã¨ã)
 // 近くのゲイン。遠くの項を足したぶん下げて、合計(0.26)を元の 0.242 に近くする。0.242 + 0.10 では舵が強すぎ、
@@ -270,7 +266,7 @@
 #define SPD_REF_INIT 8.0f       // 遅い平均の初期値(走り出しの目安)
 #define SPD_REF_HANDLE_MAX 8    // 遅い平均を更新する・上り坂の加速をするのは、舵がこれ以下(ほぼ直線)のときだけ
 #define SPD_REF_MIN_ENC 4       // 遅い平均は、停止中・極端に遅いとき(これ未満)は更新しない(停止が多い日に平地の目安が下がり続けないように)
-#define SPD_TARGET_ENC 34.0f    // 通常トレースの速さの目標(エンコーダの実値)。これより遅ければ出力を上げ、速ければ下げる
+#define SPD_TARGET_ENC 32.0f    // 通常トレースの速さの目標(エンコーダの実値)。これより遅ければ出力を上げ、速ければ下げる
 #define SPD_VALID_ENC 20         // エンコーダはよく 0 や途中の値を読むので、これ以上を読んだときだけ目標と比べる
 // 平地の速さの目安は、これ倍より速いサンプル(下り坂)ではほとんど更新しない(1/8 の速さ)。下り坂で目安が上がり、ブレーキが働かなくなっていた(data0084: 目安 9→15)
 #define SPD_REF_LEARN_MAX 1.3f
@@ -316,10 +312,10 @@
 #define LANE_RIGHT_START_LESS 1.0f
 #define ZONE_SLEW 0.1f           // 1ms に変える出力(%)
 // 最終の出力を下げるブレーキ。spdMotor を下げても、場所の上限より下には効かなかった(data0021: 31〜34 を読んでも出力 67 のまま線を外した)
-#define ZONE_BRAKE_ENC 35        // エンコーダの実値がこれ以上なら下げる
-#define ZONE_BRAKE_RATE 0.12f     // 1ms に下げる出力(%)
+#define ZONE_BRAKE_ENC 33        // エンコーダの実値がこれ以上なら下げる
+#define ZONE_BRAKE_RATE 0.3f     // 1ms に下げる出力(%)
 #define ZONE_BRAKE_MIN 50.0f     // 出力の下限(%)
-#define SPD_BRAKE_ENC 35         // 下り坂のブレーキ: エンコーダの実値がこれを超えたら強く下げる。35 だとカーブで 34 のまま入らず線を外した(data0161)
+#define SPD_BRAKE_ENC 33         // 下り坂のブレーキ: エンコーダの実値がこれを超えたら強く下げる。35 だとカーブで 34 のまま入らず線を外した(data0161)
 #define SPD_BRAKE_RATE 0.03f     // 超えた 1 につき、1ms に下げる出力(%)
 // クランクの手前(クロスを読んでから曲げ始めるまで)は、エンコーダを見て、決まった速さになるよう少しブレーキをかける。
 // 速さがそろえば、曲げ始めのタイミングは同じでよく、ほかの場所を速くしてもクランクは変わらない。
@@ -1674,13 +1670,6 @@ void intTimer(void)
             myHandleVal = (int)(-traceTrackX * TRACE_TRAP_GAIN);
         else
             myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : TRACE_P) + deviationMedianFar * TRACE_FAR_K * farScale + deviationD23 * TRACE_D;
-        if (!((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < crankLockMs)) && laneLocked) && !(traceTrap && abs(deviationMedian23) < TRACE_TRAP_DEV_MAX && abs(traceTrackX) >= TRACE_TRAP_FAR))
-        {
-            if (deviationMedian23 > TRACE_CURVE_FROM)
-                myHandleVal += (int)((deviationMedian23 - TRACE_CURVE_FROM) * TRACE_CURVE_K);
-            else if (deviationMedian23 < -TRACE_CURVE_FROM)
-                myHandleVal += (int)((deviationMedian23 + TRACE_CURVE_FROM) * TRACE_CURVE_K);
-        }
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= 1120 * 200)
