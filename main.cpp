@@ -319,6 +319,8 @@
 #define ZONE_BRAKE_MIN 50.0f     // 出力の下限(%)
 #define SPD_BRAKE_ENC 33         // 下り坂のブレーキ: エンコーダの実値がこれを超えたら強く下げる。35 だとカーブで 34 のまま入らず線を外した(data0161)
 #define SPD_BRAKE_RATE 0.03f     // 超えた 1 につき、1ms に下げる出力(%)
+#define ENC_VALID_MIN 4          // エンコーダがこれ未満を読んだら数え損ねとみなす
+#define ENC_HOLD_MS 500          // 数え損ねのとき、直前の値を使い続ける最長の時間(ms。これより長く 0 なら本当に止まったとみる)
 #define SPD_MOTOR_MAX 95         // 出力の上限(%)。86 だと速すぎてカーブで線を外した(data0145)
 
 //------------------------------------------------------------------//
@@ -1536,7 +1538,23 @@ void intTimer(void)
         // 速さの制御。目標より遅ければ出力を上げ、速ければ下げる。
         // エンコーダは走っていても 0 を読むことがあるので、SPD_VALID_ENC 以上を読んだときの値だけ使う
         {
-            float encNow = (float)encoder.getCnt();
+            // エンコーダが 0〜3 を読んだコマは数え損ねとみなし、直前のまともな値を使う(最長 ENC_HOLD_MS)。
+            // 0 をそのまま使うと、遅い(上り坂)と思って出力を足し、下り坂のブレーキもかからず、速いまま S 字に入って落ちた
+            // (data0235: 走行中の 44% のコマで 0〜3。下り坂の出力が 50 → 79〜81)。data0229 は 0%、0231 は 9%、0234 は 68% と増えている
+            float encRaw = (float)encoder.getCnt();
+            static float encGood = 0.0f;
+            static int encBadMs = 0;
+            float encNow = encRaw;
+            if (encRaw >= ENC_VALID_MIN)
+            {
+                encGood = encRaw;
+                encBadMs = 0;
+            }
+            else if (encBadMs < ENC_HOLD_MS)
+            {
+                encBadMs++;
+                encNow = encGood;
+            }
             spdFast += (encNow - spdFast) * SPD_FAST_ALPHA;
             if (abs(msd_handle) <= SPD_REF_HANDLE_MAX && encNow >= SPD_REF_MIN_ENC)
             {
