@@ -333,6 +333,13 @@
 // レーンチェンジの手前(ハーフを読んでから曲げ始めるまで)も、決まった速さにそろえる。旋回は決まった時間(右 133ms・左 150ms)なので、
 // 入る速さがそろえば毎回同じだけ寄る。以前はハーフ直前の出力でブレーキの長さを決めていたが、出力と速さは場所でずれる
 #define LANE_APPROACH_ENC 22      // 曲げ始めの目標の速さ(完走した data0230 の曲げ始めは 20〜24)
+// エンコーダが壊れかけたとき(走っているのに 0〜3 ばかり読む)は、速さを使う処理が働かない。
+// data0252, 0253 は 86〜87% のコマで 0〜3 になり、クランク手前のブレーキも速すぎるときのブレーキも効かず、S 字で落ち、左クランクで回りすぎた。
+// 出力 50 以上で走っているのに 0〜3 を読む割合(移動平均)が ENC_BAD_RATE を超えたら「壊れた」とみなし、
+// 出力の上限を ENC_BAD_MOTOR_MAX に下げ、クランク・レーンチェンジの手前は決まった出力(ブレーキなし)にする
+#define ENC_BAD_ALPHA 0.05f       // 1 コマごとの移動平均の係数(約 20 コマ = 0.3 秒)
+#define ENC_BAD_RATE 0.4f
+#define ENC_BAD_MOTOR_MAX 76
 #define ENC_VALID_MIN 4          // エンコーダがこれ未満を読んだら数え損ねとみなす
 #define ENC_HOLD_MS 500          // 数え損ねのとき、直前の値を使い続ける最長の時間(ms。これより長く 0 なら本当に止まったとみる)
 #define SPD_MOTOR_MAX 95         // 出力の上限(%)。86 だと速すぎてカーブで線を外した(data0145)
@@ -508,6 +515,8 @@ volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う�
 volatile float curveCap = 92.0f;   // カーブの曲がり具合で決めた出力の上限
 volatile signed int deviationMedianFar = 0; // 遠くの行(TRACE_FAR_ROW)の偏差の直近 3 フレームの中央値
 volatile float nearScale = 1.0f, dScale = 1.0f; // 速さに合わせた手前・D のゲインの倍率
+volatile float encBadRate = 0.0f; // エンコーダが 0〜3 を読む割合(移動平均)
+volatile bool encBad = false;      // エンコーダが壊れたとみなしたら true
 volatile float farScale = 1.0f; // 速さに合わせた遠くのゲインの倍率
 volatile signed int deviationD23 = 0; // 23 行目の偏差の 1 フレームの動き(通常トレースの D に使う)
 volatile bool laneTurnSeen = false; // 旋回中に遠くの行で新しい線を見つけた
@@ -1257,6 +1266,11 @@ void intTimer(void)
     case 5:
         // 画像更新ごとの更新処理
         encoder.update();
+        if (msd_l >= 50 && msd_r >= 50)
+        {
+            encBadRate += (((encoder.getCnt() <= 3) ? 1.0f : 0.0f) - encBadRate) * ENC_BAD_ALPHA;
+            encBad = (encBadRate > ENC_BAD_RATE);
+        }
         encoderAcceleration = encoder.getCnt() - beforEncoder;
         beforEncoder = encoder.getCnt();
         // createDeviation();
@@ -1657,6 +1671,8 @@ void intTimer(void)
             logSpdFast = (int)(spdFast * 10);
             logSpdRef = (int)(spdRef * 10);
         }
+        if (encBad && motorSpeed > ENC_BAD_MOTOR_MAX)
+            motorSpeed = ENC_BAD_MOTOR_MAX;
         motor(motorSpeed, motorSpeed);
         {
             // 速いほど、手前の偏差のゲインを下げて遠くのゲインを上げ、D(揺れ止め)を強くする。速さ 25 で今までどおり、35 で最大。
@@ -2062,6 +2078,8 @@ unsigned char pushsw_get(void)
 // エンコーダが 0〜3 を読んだコマは数え損ねとみなし、直前の値を使う
 int crankApproachMotor(int base, int target)
 {
+    if (encBad)
+        return base; // エンコーダが壊れたら、速さでのブレーキはしない(決まった出力)
     static int encGoodA = 0;
     int e = encoder.getCnt();
     if (e >= ENC_VALID_MIN)
