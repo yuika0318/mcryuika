@@ -1508,30 +1508,6 @@ void intTimer(void)
                     lineflag_right = true;
                 }
             }
-            // コースの順番で、ハーフの向きを決める(data0150〜0249 で毎回この順番だった)。
-            //   右レーン後の右クランクのあと → 左レーンチェンジ(63 回。右と読んだ 3 回はどれも落ちた: data0216, 0233, 0249)
-            //   左クランクのあと → 右レーンチェンジ(68 回)
-            //   レーンチェンジのあと・左レーン後の右クランクのあと → 次はクロス(ハーフと読んだのは、クロスが 2 コマに分かれた回か、落ちた回: data0220, 0226, 0228, 0248)
-            //   走り出しは置く場所で変わるので、読んだとおり
-            if (!lineflag_cross && (lineflag_left || lineflag_right))
-            {
-                if (zoneKind == 1 && crankLockMs == CRANK_LOCK_LONG_MS)
-                {
-                    lineflag_left = true;
-                    lineflag_right = false;
-                }
-                else if (zoneKind == 5)
-                {
-                    lineflag_left = false;
-                    lineflag_right = true;
-                }
-                else if (zoneKind == 1 || zoneKind == 2 || zoneKind == 4)
-                {
-                    lineflag_cross = true;
-                    lineflag_left = false;
-                    lineflag_right = false;
-                }
-            }
             if (lineflag_cross)
             {
                 encoder.clear();
