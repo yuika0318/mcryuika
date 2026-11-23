@@ -91,9 +91,6 @@
 #define LINE_DETECT_WAIT_LCRANK_MS 1500
 // 片側だけ映った線の「行全体の明るい画素数」がこれ未満なら、ハーフではないので無視する
 #define HALF_N_MIN 85
-#define START_HALF_N_MIN 70      // 走り出し直後のハーフ: 行全体
-#define START_HALF_LINE_MIN 19   // 走り出し直後のハーフ: 光った側
-#define START_HALF_OTHER_MAX 12  // 走り出し直後のハーフ: 反対側はこれ以下
 // レーンチェンジ(53〜55)で検出の行・中心線の行・偏差の行を手前に下げる行数
 #define LANE_ROW_DOWN 3 // 0 にすると右レーンが曲げすぎた(data0058, 0061)ので 3 に戻す
 // レーンチェンジの旋回(55)で、センターラインが見えても復帰してよくなる最短時間(ms)
@@ -1445,15 +1442,6 @@ void intTimer(void)
                 logBrightTotal >= HALF_LEFT_N_MIN && logLeftCount >= HALF_LEFT_L_MIN && logRightCount <= HALF_LEFT_R_MAX)
             {
                 lineflag_left = true;
-            }
-            // 走り出してから最初のイベントまでは、ハーフをゆるく読む。走り出し直後の左ハーフで、行全体 72〜75・片側 19〜22 しか
-            // 光らず読めなかった(実車 data0219, 0221)。この区間で当てはまったのは、ほぼ本物の左ハーフだった
-            if (zoneKind == 3 && !lineflag_cross && !lineflag_left && !lineflag_right && logBrightTotal >= START_HALF_N_MIN)
-            {
-                if (logLeftCount >= START_HALF_LINE_MIN && logRightCount <= START_HALF_OTHER_MAX)
-                    lineflag_left = true;
-                else if (logRightCount >= START_HALF_LINE_MIN && logLeftCount <= START_HALF_OTHER_MAX)
-                    lineflag_right = true;
             }
             if (!lineflag_cross && !lineflag_left && !lineflag_right && logBrightTotal >= HALF_N_MIN)
             {
