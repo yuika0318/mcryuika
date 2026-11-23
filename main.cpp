@@ -185,6 +185,11 @@
 #define TRACE_TRAP_DEV_MAX 30
 #define TRACE_TRAP_FAR 40
 #define CRANK_LOCK_MS 1200
+// 右レーンのあとの右クランクは、出口から左ハーフ(約 1.7 秒後)までまっすぐなので、ハーフまで線の追いかけを続ける。
+// 1200ms で通常トレースに切り替えると、23 行目の偏差が 18〜28 に跳んだ回で舵がガクッと動き、左ハーフまで左右に揺れ続けた
+// (data0229, 0230, 0231。0233 は揺れたままハーフを読み落として落ちた)。追いかけている間は舵 0〜-1 で安定していた。
+// ほかのクランクは 1〜2 秒後に S 字があるので、今までどおり 1200ms
+#define CRANK_LOCK_LONG_MS 2400
 // 左クランクの出口でも線をつかむ。曲がったあと左端のセンターラインと右の縁が映り、偏差が中間を指して寄せきれず外へ落ちた(実車 data0164, 0165)
 // 左クランクは右寄りすぎる線(縁)をつかまない
 #define CRANK_LOCK_LEFT_MAX 45
@@ -458,6 +463,8 @@ volatile bool thInit = false, thHold = false;
 volatile float trackMax = 255, trackLo = 120;
 volatile int thHoldCnt = 0;
 volatile int logThreshold = 0;
+volatile int logLineRef = 0, logLeftCountC = 0, logRightCountC = 0, logBrightTotal8 = 0; // 新しい数え方(ログだけ)
+volatile int lineRefX = 0; // ハーフを数える行で追っている中心線の位置
 volatile int logLeftCount = 0, logRightCount = 0, logBrightTotal = 0; // ログ専用(検出に使った左右の明るい画素数、行全体の明るい画素数)
 volatile int logLeftCount2 = 0, logRightCount2 = 0; // ログ専用: 10 行手前の行の左右の明るい画素数(縦の帯か横の線かの見分け用)
 volatile int motorTarget; // エンコーダーのモーター目標速度
@@ -498,6 +505,7 @@ volatile bool laneLocked = false; // 線をつかんだら true
 volatile int crankLeftMs = CRANK_LEFT_MS; // 今回の左クランクの時間(ms)
 volatile int crankTrackX = 0;        // クランク中に追っている新しい線の位置
 volatile bool crankTrackValid = false;
+volatile int crankLockMs = CRANK_LOCK_MS; // 今回のクランクのあと、線を追いかける時間(ms)
 volatile bool crankNewSeen = false;  // クランク中に新しい線が曲がった側の端から入ってきた
 volatile bool crankEndReady = false; // 新しい線が真ん中寄りまで来た(回すのをやめてよい)
 volatile float laneTurnHandle = 0.0f; // 実際に切る舵(補正後)
@@ -582,6 +590,11 @@ typedef struct
     signed int dev23;   // 舵に使う 23 行目の偏差(中央値)
     signed int zone;    // 場所のブレーキの種類
     signed int laneH;   // レーンの補正後の舵(10 倍)
+    // ここから下は、ハーフ・クロスの新しい数え方を試すためのログ(判定にはまだ使っていない)
+    signed int lineRef; // ハーフを数える行で追っている中心線の位置(画像の中心から、右が正)
+    signed int cntLc;   // 中心線の位置を基準にした左側の明るい画素数
+    signed int cntRc;   // 中心線の位置を基準にした右側の明るい画素数
+    signed int brightN8; // 8 行ぶん(斜めに映っても拾える)で、行全体の明るい画素数
     // signed int imageData1[160]; // 白線検出時に使用する生データ
 
     // signed int imageData2[160]; // 白線検出時に使用する生データ
@@ -882,6 +895,7 @@ int main(void)
                 fprintf(fp, "%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,", log_data[i].spdAdj, log_data[i].spdFast, log_data[i].spdRef,
                         log_data[i].thr, log_data[i].thMax, log_data[i].thLo, log_data[i].thHoldF,
                         log_data[i].cntL, log_data[i].cntR, log_data[i].brightN, log_data[i].cntL2, log_data[i].cntR2, log_data[i].dev23, log_data[i].zone, log_data[i].laneH);
+                fprintf(fp, "%d,%d,%d,%d,", log_data[i].lineRef, log_data[i].cntLc, log_data[i].cntRc, log_data[i].brightN8);
 
                 fprintf(fp, "\n");
 
@@ -1287,6 +1301,10 @@ void intTimer(void)
             log_data[log_no].dev23 = deviationMedian23;
             log_data[log_no].zone = zoneKind;
             log_data[log_no].laneH = (pattern == 11) ? deviationMedianFar * 10 : (int)(laneTurnHandle * 10.0f);
+            log_data[log_no].lineRef = logLineRef;
+            log_data[log_no].cntLc = logLeftCountC;
+            log_data[log_no].cntRc = logRightCountC;
+            log_data[log_no].brightN8 = logBrightTotal8;
             for (int i = 0; i < 160; i++)
             {
                 log_data[log_no].imageData0[i] = getImage(i, (pattern >= 53 && pattern <= 55) ? LANE_TURN_SCAN_ROW : 60);
@@ -1604,7 +1622,7 @@ void intTimer(void)
         }
         motor(motorSpeed, motorSpeed);
         lastTraceMotor = motorSpeed;
-        if ((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < CRANK_LOCK_MS)) && laneLocked)
+        if ((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < crankLockMs)) && laneLocked)
         {
             myHandleVal = (int)(-laneLockX * LANE_LOCK_GAIN);
             if (zoneKind == 2 || zoneKind == 4)
@@ -1681,6 +1699,7 @@ void intTimer(void)
             crankNewSeen = false;
             crankTrackValid = false;
             crankEndReady = false;
+            crankLockMs = CRANK_LOCK_MS;
             pattern = 31;
             encoder.clear();
             break;
@@ -1697,6 +1716,7 @@ void intTimer(void)
             crankNewSeen = false;
             crankTrackValid = false;
             crankEndReady = false;
+            crankLockMs = (zoneKind == 4) ? CRANK_LOCK_LONG_MS : CRANK_LOCK_MS;
             pattern = 41;
             encoder.clear();
             break;
@@ -2726,7 +2746,7 @@ void createLineFlag(int rowNum)
         }
     }
     // レーン復帰の直後は、曲がった側から入ってきた線を追い続ける
-    if (pattern == 11 && (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < CRANK_LOCK_MS)))
+    if (pattern == 11 && (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < crankLockMs)))
     {
         int dir = (zoneKind == 4) ? 1 : -1; // 右レーンのあとは右から、左レーンのあとは左から線が入ってくる
         int pick = 999;
@@ -2831,6 +2851,67 @@ void createLineFlag(int rowNum)
             lanePos[1] = lanePos[0];
             lanePos[0] = best;
         }
+    }
+    // æ°ããæ°ãæ¹(ã¾ã å¤å®ã«ã¯ä½¿ãããã­ã°ã«åºãã¦ä»ã®æ°ãæ¹ã¨æ¯ã¹ã)
+    // 1. ä¸­å¿ç·ã®ä½ç½®ãåºæºã«å·¦å³ãæ°ãããè»ãå·¦å³ã«ãããã¨ãç»é¢ã®ä¸­å¤®ã§æ°ããä»ã®æ¹æ³ã§ã¯ããã¼ãã®ä¸é¨ãç¯å²ã®å¤ã«åºã
+    //    ä¸­å¿ç·ã¯ããµã¤ãã®å¹(6ã30)ã®å¸¯ã§ãåã®ä½ç½®ãã 25 ä»¥åã®ãã®ã ãã§æ´æ°ãã(ãã¼ããéãªã£ã¦å¤ªããªã£ãã³ãã§ã¯åã®ä½ç½®ã®ã¾ã¾)
+    {
+        int bestX = 999;
+        int x = 0;
+        while (x < IMAGE_WIDTH)
+        {
+            if (imageData[x] > brightnessThreshold)
+            {
+                int start = x;
+                while (x < IMAGE_WIDTH && imageData[x] > brightnessThreshold)
+                    x++;
+                int width = x - start;
+                int c = (start + x) / 2 - IMAGE_CENTER;
+                if (width >= 6 && width <= 30 && abs(c - lineRefX) <= 25 && (bestX == 999 || abs(c - lineRefX) < abs(bestX - lineRefX)))
+                    bestX = c;
+            }
+            else
+            {
+                x++;
+            }
+        }
+        if (bestX != 999)
+            lineRefX = bestX;
+        if (pattern != 11)
+            lineRefX = 0; // éå¸¸ãã¬ã¼ã¹ä»¥å¤ã§ã¯ä¸­å¤®ã«æ»ãã¦ãã
+        int lc = 0, rc = 0;
+        for (int x = IMAGE_CENTER + lineRefX - crosslineWidth / 2; x < IMAGE_CENTER + lineRefX + crosslineWidth / 2; x++)
+        {
+            if (x < 0 || x >= IMAGE_WIDTH)
+                continue;
+            if (imageData[x] > brightnessThreshold)
+            {
+                if (x < IMAGE_CENTER + lineRefX)
+                    lc++;
+                else
+                    rc++;
+            }
+        }
+        logLineRef = lineRefX;
+        logLeftCountC = lc;
+        logRightCountC = rc;
+    }
+    // 2. 8 è¡ã¶ãã®æå¤§ã§è¡å¨ä½ãæ°ãããè»ãæããåãã¨ãæ¨ªç·ã®ãã¼ãã¯ç»é¢ã§æãã«æ ãã4 è¡ã®å¸¯ããã¯ã¿åºã
+    {
+        int n8 = 0;
+        for (int x = 0; x < IMAGE_WIDTH; x++)
+        {
+            int m = 0;
+            for (int y = rowNum - 2; y < rowNum + 6; y++)
+            {
+                int v = getImage(x, y);
+                if (v > m)
+                    m = v;
+            }
+            if (m > brightnessThreshold)
+                n8++;
+        }
+        logBrightTotal8 = n8;
     }
     logLeftCount = leftCount; // ログ用
     logRightCount = rightCount;
