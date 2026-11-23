@@ -628,6 +628,8 @@ typedef struct
     signed int lineRef; // ハーフを数える行で追っている中心線の位置(画像の中心から、右が正)
     signed int cntLc;   // 中心線の位置を基準にした左側の明るい画素数
     signed int cntRc;   // 中心線の位置を基準にした右側の明るい画素数
+    signed int dev10;   // 10 行目(遠く)の偏差。カーブを先に見つけられるか確かめる用
+    signed int dev14;   // 14 行目の偏差
     signed int brightN8; // 8 行ぶん(斜めに映っても拾える)で、行全体の明るい画素数
     // signed int imageData1[160]; // 白線検出時に使用する生データ
 
@@ -930,6 +932,7 @@ int main(void)
                         log_data[i].thr, log_data[i].thMax, log_data[i].thLo, log_data[i].thHoldF,
                         log_data[i].cntL, log_data[i].cntR, log_data[i].brightN, log_data[i].cntL2, log_data[i].cntR2, log_data[i].dev23, log_data[i].zone, log_data[i].laneH);
                 fprintf(fp, "%d,%d,%d,%d,", log_data[i].lineRef, log_data[i].cntLc, log_data[i].cntRc, log_data[i].brightN8);
+                fprintf(fp, "%d,%d,", log_data[i].dev10, log_data[i].dev14);
 
                 fprintf(fp, "\n");
 
@@ -1347,6 +1350,8 @@ void intTimer(void)
             log_data[log_no].cntLc = logLeftCountC;
             log_data[log_no].cntRc = logRightCountC;
             log_data[log_no].brightN8 = logBrightTotal8;
+            log_data[log_no].dev10 = allDeviation[10];
+            log_data[log_no].dev14 = allDeviation[14];
             for (int i = 0; i < 160; i++)
             {
                 log_data[log_no].imageData0[i] = getImage(i, (pattern >= 53 && pattern <= 55) ? LANE_TURN_SCAN_ROW : 60);
