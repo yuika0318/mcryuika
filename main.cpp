@@ -102,8 +102,8 @@
 // 旋回は時間ではなく、エンコーダで進んだ距離で終える。同じ舵なら、曲がる角度は進んだ距離で決まるので、速さが変わっても同じだけ曲がる。
 // 時間(135ms)だと、カメラの 1 コマ(約 16.7ms)の境目で 133ms で終わる回と 150ms で終わる回があり、
 // 150ms の回は 2 割以上多く曲がって奥の結束バンドに近づいた(data0229: 204〜208、data0230: 172〜174)
-#define LANE_TURN_DIST_RIGHT 170
-#define LANE_TURN_DIST_LEFT 185
+#define LANE_TURN_DIST_RIGHT 160
+#define LANE_TURN_DIST_LEFT 175
 // 距離で終わらなかったとき(エンコーダが数え損ねたとき)の最長時間(ms)
 #define LANE_MAX_MS_RIGHT 160
 #define LANE_MAX_MS_LEFT 175
