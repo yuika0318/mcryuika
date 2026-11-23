@@ -333,6 +333,7 @@
 // クランクの手前(クロスを読んでから曲げ始めるまで)は、エンコーダを見て、決まった速さになるよう少しブレーキをかける。
 // 速さがそろえば、曲げ始めのタイミングは同じでよく、ほかの場所を速くしてもクランクは変わらない。
 // 上限を +3 したら曲げ始めの速さが 24〜26 → 29〜30 に上がり、曲がり始めが奥になって外へ落ちた(data0236, 0237)
+#define CRANK_DETECT_ROW 23      // クランクを探す行(小さいほど遠く、早く曲げ始める)。今までは 24
 #define CRANK_APPROACH_ENC 28     // 曲げ始めの目標の速さ(エンコーダ。完走した回の曲げ始めは 23〜27)
 #define CRANK_APPROACH_K 7       // 目標より 1 速いごとに出力をこれだけ下げる
 #define CRANK_APPROACH_MIN -40    // 下げる下限(マイナスは逆転のブレーキ)
@@ -1293,6 +1294,9 @@ void intTimer(void)
         if(pattern<=4)createLineFlag(18);
         // レーンチェンジ(53〜55)は、検出の行・中心線の行を手前(近く)にする。奥のセンターラインに吸われない
         else if(pattern == 53 || pattern == 54 || pattern == 55)createLineFlag(24 + LANE_ROW_DOWN);
+        // クランクを探す間(23)は 1 行遠くで線を見つけ、少し早めに曲げ始める。手前の速さを 25 → 28 に上げたら、右クランクで外の白線の近くまでふくらんだ(動画 263)
+        else if (pattern == 23)
+            createLineFlag(CRANK_DETECT_ROW);
         else createLineFlag(24); // ラインを検出する行数)
                             // }
         createHandleVal();
