@@ -91,6 +91,9 @@
 #define LINE_DETECT_WAIT_LCRANK_MS 1500
 // 片側だけ映った線の「行全体の明るい画素数」がこれ未満なら、ハーフではないので無視する
 #define HALF_N_MIN 85
+#define START_HALF_N_MIN 70      // 走り出し直後のハーフ: 行全体
+#define START_HALF_LINE_MIN 19   // 走り出し直後のハーフ: 光った側
+#define START_HALF_OTHER_MAX 12  // 走り出し直後のハーフ: 反対側はこれ以下
 // レーンチェンジ(53〜55)で検出の行・中心線の行・偏差の行を手前に下げる行数
 #define LANE_ROW_DOWN 3 // 0 にすると右レーンが曲げすぎた(data0058, 0061)ので 3 に戻す
 // レーンチェンジの旋回(55)で、センターラインが見えても復帰してよくなる最短時間(ms)
@@ -195,7 +198,7 @@
 // クランクの回し終わりをカメラで決める。400ms 決め打ちでは、入る速さや電池で曲がる量がばらつき、
 // 回し終わりの新しい線の位置が +30〜+73(右クランク)と大きくばらついた(実車 data0130〜0176)
 // 曲がった側の端から新しい線が入ってきて(右クランクなら +60 以上)、真ん中寄りまで来たら(+40 以下)回すのをやめる
-#define CRANK_END_SEEN 60         // 新しい線が入ってきたとみなす位置(曲がった側の端)
+#define CRANK_END_SEEN 50         // 新しい線が入ってきたとみなす位置(曲がった側の端)。60 では -57 から入ってきた線を見落とし、時間いっぱい回って曲がりすぎた(data0222)
 #define CRANK_END_X 40            // ここまで来たら回すのをやめる位置
 #define CRANK_END_FROM_MS 250     // 回し始めてからこの時間(ms)より前は見ない
 #define CRANK_END_MIN_LEFT_MS 370 // 左クランクはこれより早くやめない。速く入ると 334ms でやめて曲がり足りず外へ落ちた(data0207)
@@ -478,6 +481,8 @@ volatile bool traceTrackValid = false;
 volatile bool traceTrap = false;   // 線が 2 本映って真ん中に線がない
 volatile bool laneLocked = false; // 線をつかんだら true
 volatile int crankLeftMs = CRANK_LEFT_MS; // 今回の左クランクの時間(ms)
+volatile int crankTrackX = 0;        // クランク中に追っている新しい線の位置
+volatile bool crankTrackValid = false;
 volatile bool crankNewSeen = false;  // クランク中に新しい線が曲がった側の端から入ってきた
 volatile bool crankEndReady = false; // 新しい線が真ん中寄りまで来た(回すのをやめてよい)
 volatile float laneTurnHandle = 0.0f; // 実際に切る舵(補正後)
@@ -1441,6 +1446,15 @@ void intTimer(void)
             {
                 lineflag_left = true;
             }
+            // 走り出してから最初のイベントまでは、ハーフをゆるく読む。走り出し直後の左ハーフで、行全体 72〜75・片側 19〜22 しか
+            // 光らず読めなかった(実車 data0219, 0221)。この区間で当てはまったのは、ほぼ本物の左ハーフだった
+            if (zoneKind == 3 && !lineflag_cross && !lineflag_left && !lineflag_right && logBrightTotal >= START_HALF_N_MIN)
+            {
+                if (logLeftCount >= START_HALF_LINE_MIN && logRightCount <= START_HALF_OTHER_MAX)
+                    lineflag_left = true;
+                else if (logRightCount >= START_HALF_LINE_MIN && logLeftCount <= START_HALF_OTHER_MAX)
+                    lineflag_right = true;
+            }
             if (!lineflag_cross && !lineflag_left && !lineflag_right && logBrightTotal >= HALF_N_MIN)
             {
                 if (logLeftCount >= HALF_LINE_MIN && logRightCount < HALF_LINE_MIN)
@@ -1658,6 +1672,7 @@ void intTimer(void)
             crankLeftMs = (zoneKind == 3) ? (CRANK_LEFT_MS + CRANK_LEFT_START_EXTRA_MS) : CRANK_LEFT_MS;
             motor(-100, 100);
             crankNewSeen = false;
+            crankTrackValid = false;
             crankEndReady = false;
             pattern = 31;
             encoder.clear();
@@ -1673,6 +1688,7 @@ void intTimer(void)
             handle(-23);
             motor(100, -90);
             crankNewSeen = false;
+            crankTrackValid = false;
             crankEndReady = false;
             pattern = 41;
             encoder.clear();
@@ -2617,6 +2633,8 @@ void createLineFlag(int rowNum)
     {
         int minC = 999;
         int maxC = -999;
+        int cb[8];
+        int ncb = 0;
         int x = 0;
         while (x < IMAGE_WIDTH)
         {
@@ -2631,6 +2649,8 @@ void createLineFlag(int rowNum)
                 int center = (start + x) / 2 - IMAGE_CENTER;
                 if (width >= 8 && width <= 70)
                 {
+                    if (ncb < 8)
+                        cb[ncb++] = center;
                     if (center < minC)
                         minC = center;
                     if (center > maxC)
@@ -2641,6 +2661,31 @@ void createLineFlag(int rowNum)
             {
                 x++;
             }
+        }
+        // 曲がった側の端から入ってきた新しい線を、出口まで追い続ける(出口で線が 2 本映ったとき、どちらが新しい線か分かるように)
+        if (!crankTrackValid)
+        {
+            if (pattern == 41 && maxC != -999 && maxC >= CRANK_END_SEEN)
+            {
+                crankTrackX = maxC;
+                crankTrackValid = true;
+            }
+            if (pattern == 31 && minC != 999 && minC <= -CRANK_END_SEEN)
+            {
+                crankTrackX = minC;
+                crankTrackValid = true;
+            }
+        }
+        else
+        {
+            int pk = 999;
+            for (int i = 0; i < ncb; i++)
+            {
+                if (abs(cb[i] - crankTrackX) <= 50 && (pk == 999 || abs(cb[i] - crankTrackX) < abs(pk - crankTrackX)))
+                    pk = cb[i];
+            }
+            if (pk != 999)
+                crankTrackX = pk;
         }
         if (pattern == 41 && maxC != -999)
         {
@@ -2680,7 +2725,14 @@ void createLineFlag(int rowNum)
                     {
                         // 右クランクの出口で線が 2 本映ったら、右の線をつかむ。左の線(外側の縁)をつかむと左へ切り、曲がり足りないまま外へ落ちた
                         // (実車 data0157, 0169 は左を選んで落ちた。2 本映って成功した 9 回はすべて右の線だった)
-                        if (zoneKind == 1)
+                        // クランク中に新しい線を追えていたら、それに近い線をつかむ。曲がりすぎて新しい線が反対側へ流れたときに、
+                        // 左クランクで左端の縁をつかんで外へ落ちた(実車 data0222)
+                        if ((zoneKind == 1 || zoneKind == 5) && crankTrackValid)
+                        {
+                            if (abs(center - crankTrackX) <= 60 && (pick == 999 || abs(center - crankTrackX) < abs(pick - crankTrackX)))
+                                pick = center;
+                        }
+                        else if (zoneKind == 1)
                         {
                             if (pick == 999 || center > pick)
                                 pick = center;
