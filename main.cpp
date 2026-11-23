@@ -327,6 +327,12 @@
 // クランクの手前(クロスを読んでから曲げ始めるまで)は、エンコーダを見て、決まった速さになるよう少しブレーキをかける。
 // 速さがそろえば、曲げ始めのタイミングは同じでよく、ほかの場所を速くしてもクランクは変わらない。
 // 上限を +3 したら曲げ始めの速さが 24〜26 → 29〜30 に上がり、曲がり始めが奥になって外へ落ちた(data0236, 0237)
+// クランクの手前ではブレーキをかけず、速さに合わせて曲げ始めるタイミングを変える(上の 22・23 の検出の行)。
+// 速さ CRANK_TIMING_ENC で今までと同じ 24 行目。1 速いごとに CRANK_ROW_PER_ENC 行遠くを見る
+#define CRANK_TIMING_ENC 27
+#define CRANK_ROW_PER_ENC 0.5f
+#define CRANK_ROW_MIN 19
+#define CRANK_ROW_MAX 26
 #define CRANK_APPROACH_ENC 27     // 曲げ始めの目標の速さ(エンコーダ。完走した回の曲げ始めは 23〜27)
 #define CRANK_APPROACH_K 7       // 目標より 1 速いごとに出力をこれだけ下げる
 #define CRANK_APPROACH_MIN -40    // 下げる下限(マイナスは逆転のブレーキ)
@@ -1286,6 +1292,24 @@ void intTimer(void)
         if(pattern<=4)createLineFlag(18);
         // レーンチェンジ(53〜55)は、検出の行・中心線の行を手前(近く)にする。奥のセンターラインに吸われない
         else if(pattern == 53 || pattern == 54 || pattern == 55)createLineFlag(24 + LANE_ROW_DOWN);
+        // クランクを探す間は、速いほど遠くの行(小さい番号)でクランクの線を見つけ、早めに曲げ始める。速さ CRANK_TIMING_ENC で 24 行目(今まで)
+        else if (pattern == 22 || pattern == 23)
+        {
+            static int encGoodC = 0;
+            int e = encoder.getCnt();
+            if (e >= ENC_VALID_MIN)
+                encGoodC = e;
+            else
+                e = encGoodC;
+            int row = 24;
+            if (!encBad)
+                row = 24 - (int)((e - CRANK_TIMING_ENC) * CRANK_ROW_PER_ENC + ((e >= CRANK_TIMING_ENC) ? 0.5f : -0.5f));
+            if (row < CRANK_ROW_MIN)
+                row = CRANK_ROW_MIN;
+            if (row > CRANK_ROW_MAX)
+                row = CRANK_ROW_MAX;
+            createLineFlag(row);
+        }
         else createLineFlag(24); // ラインを検出する行数)
                             // }
         createHandleVal();
@@ -1734,7 +1758,7 @@ void intTimer(void)
         // motor(0, 0);
         // break;
         {
-            int mp = crankApproachMotor(60, CRANK_APPROACH_ENC);
+            int mp = 60;
             motor(mp, mp);
         }
         myHandleVal = allDeviation[20] * 0.2;
@@ -1801,7 +1825,7 @@ void intTimer(void)
             pattern = 11;
         }
         {
-            int mp = crankApproachMotor(45, CRANK_APPROACH_ENC);
+            int mp = 45;
             motor(mp, mp);
         }
         myHandleVal = allDeviation[20] * 0.2;
