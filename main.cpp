@@ -158,6 +158,8 @@
 // 速いほど遠くを強く、手前を弱く、D を強くする(下の TRACE_GAIN_SPAN など)。速さ 25 で今までどおり
 // 速さ 25(今までの平均)で今までと同じ。速くなると、同じ時間で先のカーブに着くので、早めに切り始める
 #define TRACE_FAR_SPD_REF 25.0f
+#define TRACE_KEEP_FROM 15        // 偏差がこれより大きいと、速いときに弱めた手前のゲインを戻し始める
+#define TRACE_KEEP_TO 40          // ここで元の強さ(0.18)
 #define TRACE_GAIN_SPAN 10.0f     // 速さ 25 からこれだけ速くなったら最大
 #define TRACE_NEAR_CUT 0.5f      // 手前のゲインを最大でこの割合だけ下げる(0.18 → 0.09)
 #define TRACE_FAR_ADD 0.5f      // 遠くのゲインを最大でこの割合だけ上げる(0.08 → 0.12)。速いときは全体を弱くする(速さ 33〜39 で ±35〜60 の揺れが続いた: data0255)
@@ -1730,6 +1732,17 @@ void intTimer(void)
             nearScale = 1.0f - TRACE_NEAR_CUT * w;
             farScale = 1.0f + TRACE_FAR_ADD * w;
             dScale = 1.0f + TRACE_D_ADD * w;
+            // 弱めるのは直線(偏差が小さいとき)だけ。偏差が TRACE_KEEP_FROM から TRACE_KEEP_TO にかけて元の強さに戻す。
+            // 速いときに急なカーブでも舵が弱いままで、偏差 48〜54 で舵 -9〜-16 しか出ず、下りの S 字で外へ出た(data0279、黒電池)
+            {
+                int ad = abs(deviationMedian23);
+                float k = (float)(ad - TRACE_KEEP_FROM) / (float)(TRACE_KEEP_TO - TRACE_KEEP_FROM);
+                if (k < 0.0f)
+                    k = 0.0f;
+                if (k > 1.0f)
+                    k = 1.0f;
+                nearScale = nearScale + (1.0f - nearScale) * k;
+            }
         }
         if ((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < crankLockMs)) && laneLocked)
         {
