@@ -353,10 +353,17 @@
 #define NO_ENCODER 1
 #define NOENC_SPD_PER_MOTOR 0.37f  // 出力 1 あたりの速さ(data0274: 出力 86 で速さ 32)
 #define NOENC_DOWNHILL_MOTOR 58    // 左レーン後 4.7〜6.7 秒(下り坂)の出力の上限(エンコーダのブレーキがあったころの下りの出力 50〜56)
+// エンコーダなしのときは、クロス・ハーフを読んだら、直前の出力に応じた長さだけ逆転ブレーキをかけて、入る速さをそろえる。
+// ブレーキの時間 = (直前の出力 - NOENC_BRAKE_FROM) × NOENC_BRAKE_K ms(最大 NOENC_BRAKE_MAX)。
+// ブレーキなしでは曲げ始めの速さがクランク 29〜31、レーン 25〜26 になり(エンコーダありは 26 / 22)、右レーンで奥の結束バンドに触れた(data0287)
+#define NOENC_BRAKE_FROM 60
+#define NOENC_BRAKE_K 3
+#define NOENC_BRAKE_MAX 70
+#define NOENC_BRAKE_POWER 50
 #define NOENC_START_MS 120         // 走り出し(パターン 3)で出力 80 を出す時間(エンコーダでは 50 カウント)
 #define ENC_BAD_ALPHA 0.05f       // 1 コマごとの移動平均の係数(約 20 コマ = 0.3 秒)
 #define ENC_BAD_RATE 0.4f
-#define ENC_BAD_MOTOR_MAX 76
+#define ENC_BAD_MOTOR_MAX 80
 #define ENC_VALID_MIN 4          // エンコーダがこれ未満を読んだら数え損ねとみなす
 #define ENC_HOLD_MS 500          // 数え損ねのとき、直前の値を使い続ける最長の時間(ms。これより長く 0 なら本当に止まったとみる)
 #define SPD_MOTOR_MAX 92         // 出力の上限(%)。86 だと速すぎてカーブで線を外した(data0145)
@@ -532,6 +539,8 @@ volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う�
 volatile float curveCap = 92.0f;   // カーブの曲がり具合で決めた出力の上限
 volatile signed int deviationMedianFar = 0; // 遠くの行(TRACE_FAR_ROW)の偏差の直近 3 フレームの中央値
 volatile float nearScale = 1.0f, dScale = 1.0f; // 速さに合わせた手前・D のゲインの倍率
+volatile int noencLastMotor = 70; // 通常トレースで最後に出した出力(エンコーダなしのブレーキの長さに使う)
+volatile int noencBrakeMs = 0;    // 今回のクロス・ハーフで逆転ブレーキをかける時間(ms)
 volatile float encBadRate = 0.0f; // エンコーダが 0〜3 を読む割合(移動平均)
 volatile bool encBad = (NO_ENCODER != 0);      // エンコーダが壊れたとみなしたら true
 volatile float farScale = 1.0f; // 速さに合わせた遠くのゲインの倍率
@@ -1725,6 +1734,7 @@ void intTimer(void)
         }
         if (encBad && motorSpeed > ENC_BAD_MOTOR_MAX)
             motorSpeed = ENC_BAD_MOTOR_MAX;
+        noencLastMotor = motorSpeed;
         motor(motorSpeed, motorSpeed);
         {
             // 速いほど、手前の偏差のゲインを下げて遠くのゲインを上げ、D(揺れ止め)を強くする。速さ 25 で今までどおり、35 で最大。
@@ -1770,6 +1780,11 @@ void intTimer(void)
         encoder.clear();
         motor(60, 60);
         pattern = 22;
+        noencBrakeMs = NO_ENCODER ? (noencLastMotor - NOENC_BRAKE_FROM) * NOENC_BRAKE_K : 0;
+        if (noencBrakeMs < 0)
+            noencBrakeMs = 0;
+        if (noencBrakeMs > NOENC_BRAKE_MAX)
+            noencBrakeMs = NOENC_BRAKE_MAX;
         cnt1 = 0;
         break;
 
@@ -1779,6 +1794,8 @@ void intTimer(void)
         // break;
         {
             int mp = crankApproachMotor(60, CRANK_APPROACH_ENC);
+            if (cnt1 < noencBrakeMs)
+                mp = -NOENC_BRAKE_POWER;
             motor(mp, mp);
         }
         myHandleVal = allDeviation[20] * 0.2;
@@ -1889,6 +1906,11 @@ void intTimer(void)
         // ハーフライン検出時の処理
         led_m(100, 0, 1, 0);
         pattern = 52;
+        noencBrakeMs = NO_ENCODER ? (noencLastMotor - NOENC_BRAKE_FROM) * NOENC_BRAKE_K : 0;
+        if (noencBrakeMs < 0)
+            noencBrakeMs = 0;
+        if (noencBrakeMs > NOENC_BRAKE_MAX)
+            noencBrakeMs = NOENC_BRAKE_MAX;
 
         cnt1 = 0;
         break;
@@ -1898,6 +1920,8 @@ void intTimer(void)
 
         {
             int mp = crankApproachMotor(40, LANE_APPROACH_ENC);
+            if (cnt1 < noencBrakeMs)
+                mp = -NOENC_BRAKE_POWER;
             motor(mp, mp);
         }
         myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * LANE_GAIN_52; // 偏差の行も近くにする。近くを見ているのでゲインを下げた(先輩のアドバイス。元 0.32)
