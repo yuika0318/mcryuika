@@ -249,7 +249,10 @@
 // 通常トレースの舵に微分は使わない。線が止まっていても偏差のノイズを増幅して舵が振れた(実車 data0124: 線はそのまま舵 -8→8→-5)
 // 片側の画素数がこれ以上で行全体が HALF_N_MIN 以上なら、ハーフとして扱う。普通の判定は 28 以上で、1 画素足りないと見逃す
 // (実車 data0124: 左レーンのハーフが 左 27・行全体 92 で見逃された)
-#define HALF_LINE_MIN 26 // ハーフの光った側の下限。23 だと、S 字で車が振れて縁の線が映ったコマ(左 22・右 24)を右ハーフ→クロスと読み、左クランクを右クランクにした(data0256)。data0235〜0257 の本物のハーフは 27〜29
+#define HALF_LINE_MIN 23 // ハーフの光った側の下限。26 にしたら、左クランク後に車が振れて右ハーフが 24 しか光らず読めなかった(data0276。前にも data0140 で 22〜24)
+#define HALF_DARK_MAX 20 // ハーフの反対側の上限。S 字で縁の線が映ったコマ(左 22・右 24: data0256)はこれで外す。本物のハーフの反対側は 3〜19
+#define HALF_C_LIT_MIN 26 // 中心線基準でハーフとみなす光った側の下限
+#define HALF_C_DARK_MAX 15 // 中心線基準でハーフとみなす反対側の上限
 // 52 で手前の行の左右がどちらもこれ以上、かつ検出の行の画素数が下の値以上なら、クロスとして扱う
 // (実車 data0123: 左クランクのクロスが 右だけ映って右ハーフ扱いになった。本物のハーフでは検出の行の画素数は 40 台)
 #define CROSS_NEAR_P52_MIN 26
@@ -1527,13 +1530,31 @@ void intTimer(void)
             {
                 lineflag_left = true;
             }
+            // 左右とも光ってクロスに見えても、8 行の数がクロスより少なく、中心線を基準に数えると片側だけなら、ハーフにする。
+            // data0275: 走り出しで車が右にずれ(偏差 -26)、画面の中央で数えると左右とも 29 でクロスと読んだ。中心線基準では左 29・右 4
+            if (lineflag_cross && logBrightTotal8 < CROSS_N8_MIN)
+            {
+                if (logLeftCountC >= HALF_C_LIT_MIN && logRightCountC <= HALF_C_DARK_MAX)
+                {
+                    lineflag_cross = false;
+                    lineflag_left = true;
+                    lineflag_right = false;
+                }
+                else if (logRightCountC >= HALF_C_LIT_MIN && logLeftCountC <= HALF_C_DARK_MAX)
+                {
+                    lineflag_cross = false;
+                    lineflag_left = false;
+                    lineflag_right = true;
+                }
+            }
+            // ハーフ: 光った側が HALF_LINE_MIN 以上、反対側が HALF_DARK_MAX 以下
             if (!lineflag_cross && !lineflag_left && !lineflag_right && logBrightTotal >= HALF_N_MIN)
             {
-                if (logLeftCount >= HALF_LINE_MIN && logRightCount < HALF_LINE_MIN)
+                if (logLeftCount >= HALF_LINE_MIN && logRightCount <= HALF_DARK_MAX)
                 {
                     lineflag_left = true;
                 }
-                else if (logRightCount >= HALF_LINE_MIN && logLeftCount < HALF_LINE_MIN)
+                else if (logRightCount >= HALF_LINE_MIN && logLeftCount <= HALF_DARK_MAX)
                 {
                     lineflag_right = true;
                 }
