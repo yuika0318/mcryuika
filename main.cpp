@@ -347,6 +347,13 @@
 // data0252, 0253 は 86〜87% のコマで 0〜3 になり、クランク手前のブレーキも速すぎるときのブレーキも効かず、S 字で落ち、左クランクで回りすぎた。
 // 出力 50 以上で走っているのに 0〜3 を読む割合(移動平均)が ENC_BAD_RATE を超えたら「壊れた」とみなし、
 // 出力の上限を ENC_BAD_MOTOR_MAX に下げ、クランク・レーンチェンジの手前は決まった出力(ブレーキなし)にする
+// エンコーダを使わずに走る切り替え。1 で使わない、0 で使う。
+// 使わないときは、エンコーダが壊れたときと同じ走り方(出力の上限 ENC_BAD_MOTOR_MAX、クランク・レーンの手前は決まった出力)にし、
+// 速さの代わりに「出力 × NOENC_SPD_PER_MOTOR」を使う(舵のゲインの切り替えなど)。下り坂はブレーキが効かないので、出力の上限を NOENC_DOWNHILL_MOTOR に下げる
+#define NO_ENCODER 1
+#define NOENC_SPD_PER_MOTOR 0.37f  // 出力 1 あたりの速さ(data0274: 出力 86 で速さ 32)
+#define NOENC_DOWNHILL_MOTOR 58    // 左レーン後 4.7〜6.7 秒(下り坂)の出力の上限(エンコーダのブレーキがあったころの下りの出力 50〜56)
+#define NOENC_START_MS 120         // 走り出し(パターン 3)で出力 80 を出す時間(エンコーダでは 50 カウント)
 #define ENC_BAD_ALPHA 0.05f       // 1 コマごとの移動平均の係数(約 20 コマ = 0.3 秒)
 #define ENC_BAD_RATE 0.4f
 #define ENC_BAD_MOTOR_MAX 76
@@ -526,7 +533,7 @@ volatile float curveCap = 92.0f;   // カーブの曲がり具合で決めた出
 volatile signed int deviationMedianFar = 0; // 遠くの行(TRACE_FAR_ROW)の偏差の直近 3 フレームの中央値
 volatile float nearScale = 1.0f, dScale = 1.0f; // 速さに合わせた手前・D のゲインの倍率
 volatile float encBadRate = 0.0f; // エンコーダが 0〜3 を読む割合(移動平均)
-volatile bool encBad = false;      // エンコーダが壊れたとみなしたら true
+volatile bool encBad = (NO_ENCODER != 0);      // エンコーダが壊れたとみなしたら true
 volatile float farScale = 1.0f; // 速さに合わせた遠くのゲインの倍率
 volatile signed int deviationD23 = 0; // 23 行目の偏差の 1 フレームの動き(通常トレースの D に使う)
 volatile bool laneTurnSeen = false; // 旋回中に遠くの行で新しい線を見つけた
@@ -1283,7 +1290,7 @@ void intTimer(void)
         if (msd_l >= 50 && msd_r >= 50)
         {
             encBadRate += (((encoder.getCnt() <= 3) ? 1.0f : 0.0f) - encBadRate) * ENC_BAD_ALPHA;
-            encBad = (encBadRate > ENC_BAD_RATE);
+            encBad = (encBadRate > ENC_BAD_RATE) || NO_ENCODER;
         }
         encoderAcceleration = encoder.getCnt() - beforEncoder;
         beforEncoder = encoder.getCnt();
@@ -1464,7 +1471,7 @@ void intTimer(void)
     case 3:
         handle(0);
         motor(80, 80);
-        if (encoder.getTotalCount() >= 50)
+        if ((NO_ENCODER && cnt1 >= NOENC_START_MS) || (!NO_ENCODER && encoder.getTotalCount() >= 50))
         {
             pattern = 10;
             cnt1 = 0;
@@ -1616,7 +1623,7 @@ void intTimer(void)
             // エンコーダが 0〜3 を読んだコマは数え損ねとみなし、直前のまともな値を使う(最長 ENC_HOLD_MS)。
             // 0 をそのまま使うと、遅い(上り坂)と思って出力を足し、下り坂のブレーキもかからず、速いまま S 字に入って落ちた
             // (data0235: 走行中の 44% のコマで 0〜3。下り坂の出力が 50 → 79〜81)。data0229 は 0%、0231 は 9%、0234 は 68% と増えている
-            float encRaw = (float)encoder.getCnt();
+            float encRaw = NO_ENCODER ? (float)motorSpeed * NOENC_SPD_PER_MOTOR : (float)encoder.getCnt();
             static float encGood = 0.0f;
             static int encBadMs = 0;
             float encNow = encRaw;
@@ -1650,7 +1657,7 @@ void intTimer(void)
                 spdMotor = SPD_MOTOR_MAX;
             float zoneCap = 100.0f;
             if (zoneKind == 2 && cnt1 >= ZONE_LANE_FROM_MS && cnt1 < ZONE_LANE_TO_MS)
-                zoneCap = ZONE_LANE_MOTOR;
+                zoneCap = NO_ENCODER ? NOENC_DOWNHILL_MOTOR : ZONE_LANE_MOTOR;
             else if (zoneKind == 2 && cnt1 >= ZONE_LANE_TO_MS && cnt1 < ZONE_LCURVE_TO_MS)
                 zoneCap = ZONE_LCURVE_MOTOR;
             if (zoneKind == 1 && cnt1 >= ZONE_CRANK_FROM_MS && cnt1 < ZONE_CRANK_TO_MS)
@@ -1833,7 +1840,7 @@ void intTimer(void)
             encoder.clear();
             break;
         }
-        else if (encoder.getTotalCount() >= 700 || cnt1 >= CRANK_SEARCH_MAX_MS)
+        else if ((!NO_ENCODER && encoder.getTotalCount() >= 700) || cnt1 >= CRANK_SEARCH_MAX_MS)
         {
             pattern = 11;
         }
