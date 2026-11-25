@@ -171,7 +171,7 @@
 // カーブの曲がり具合(23 行目の偏差の大きさ)に合わせて出力の上限を下げる。場所や時間で決めた上限では、電池や速さで
 // 同じカーブでも曲がり切れたり外れたりした(実車 data0199, 0200, 0208)。直線(偏差が小さい)では上限 92 のまま速く走る
 // 上限 = CURVE_TOP - CURVE_K × |偏差|。偏差が増えたらすぐ下げ、減ったら CURVE_RELEASE ずつゆっくり戻す
-#define CURVE_TOP 92.0f
+#define CURVE_TOP 99.0f
 #define CURVE_K 0.15f             // 0.4 では 1 周 2 秒遅くなり、正確さも変わらなかった(data0209)。極端に曲がったときだけ下げる
 #define CURVE_MIN 82.0f
 #define CURVE_RELEASE 0.03f       // 1ms に戻す出力(%)
@@ -283,7 +283,7 @@
 #define SPD_REF_INIT 8.0f       // 遅い平均の初期値(走り出しの目安)
 #define SPD_REF_HANDLE_MAX 8    // 遅い平均を更新する・上り坂の加速をするのは、舵がこれ以下(ほぼ直線)のときだけ
 #define SPD_REF_MIN_ENC 4       // 遅い平均は、停止中・極端に遅いとき(これ未満)は更新しない(停止が多い日に平地の目安が下がり続けないように)
-#define SPD_TARGET_ENC 35.0f    // 通常トレースの速さの目標(エンコーダの実値)。これより遅ければ出力を上げ、速ければ下げる
+#define SPD_TARGET_ENC 39.0f    // 通常トレースの速さの目標(エンコーダの実値)。これより遅ければ出力を上げ、速ければ下げる
 #define SPD_VALID_ENC 20         // エンコーダはよく 0 や途中の値を読むので、これ以上を読んだときだけ目標と比べる
 // 平地の速さの目安は、これ倍より速いサンプル(下り坂)ではほとんど更新しない(1/8 の速さ)。下り坂で目安が上がり、ブレーキが働かなくなっていた(data0084: 目安 9→15)
 #define SPD_REF_LEARN_MAX 1.3f
@@ -300,45 +300,45 @@
 // 下りは左レーン復帰の 5〜6.5 秒後、落ちたカーブは右クランクの 5〜5.5 秒後(data0120〜0164 で 35 以上を読んだ場所)
 #define ZONE_LANE_FROM_MS 4700
 #define ZONE_LANE_TO_MS 6700
-#define ZONE_LANE_MOTOR 87
+#define ZONE_LANE_MOTOR 92
 // 左レーン後のカーブ(6.9〜9.3 秒)。出力 82 で入ると左右に揺れて落ちた(実車 data0125)
 #define ZONE_LCURVE_TO_MS 9500
-#define ZONE_LCURVE_MOTOR 85 // 72 では外へふくらんで落ちた(data0160)
+#define ZONE_LCURVE_MOTOR 90 // 72 では外へふくらんで落ちた(data0160)
 #define ZONE_CRANK_FROM_MS 0 // 右クランクを出てすぐ出力 68 に。0.5 秒まで 82 だと、出口すぐの左カーブ(0.5〜0.8 秒)を曲がり切れず落ちた(data0171)
 #define ZONE_CRANK_TO_MS 7500
-#define ZONE_CRANK_MOTOR 83 // 右クランク後 2.6〜7.5 秒(2 つ目の S 字)。94 では電池が元気なとき速さ 38〜41 で入って線を見失った(data0263, 0264。完走した 0260・0261 は 36〜38)
+#define ZONE_CRANK_MOTOR 88 // 右クランク後 2.6〜7.5 秒(2 つ目の S 字)。94 では電池が元気なとき速さ 38〜41 で入って線を見失った(data0263, 0264。完走した 0260・0261 は 36〜38)
 // 右クランクを出て 2.6 秒までの S カーブ(1.2 秒から左、続けて右)は 72 にする。76 では大きく振られ、
 // センターラインと縁が 1 本ずつ映って舵が 0 になり外へ出た(実車 data0190)。完走した回(data0191)も振れは大きかった
 #define ZONE_CRANK_EARLY_TO_MS 2600
-#define ZONE_CRANK_EARLY_MOTOR 83
+#define ZONE_CRANK_EARLY_MOTOR 88
 // レーンチェンジ復帰の直後は線を取り直す間だけ遅くする。出力 80 のままだと舵が振れた(data0016)
 #define ZONE_RECOVER_MS 1500
-#define ZONE_RECOVER_MOTOR 81
+#define ZONE_RECOVER_MOTOR 86
 // 右レーンを抜けて 1.5〜3.2 秒の S カーブ。出力 82 で大きく振られ、センターラインとコースの縁が 1 本ずつ映って
 // 偏差が真ん中(0)を指し、舵 0 のまま外へ出た(実車 data0186)
 #define ZONE_RLANE_CURVE_TO_MS 3200
-#define ZONE_RLANE_CURVE_MOTOR 87
+#define ZONE_RLANE_CURVE_MOTOR 92
 // 左レーンを抜けて 1.5〜4.7 秒の上り坂。速さの制御が上りでエンコーダが遅いと読んで出力を上限 88 まで上げ、
 // 坂の上で速すぎて下りのカーブでふらついて落ちた(実車 data0194, 0196)。上限を 88 にする前の 82 に抑える
-#define ZONE_LLANE_CLIMB_MOTOR 90 // 上り坂の加速が区間の上限に +4 まで足すので、実際は 82 まで
-#define ZONE_START_MOTOR 80     // 走り始めから最初のイベントまでの出力の上限。下りの場所がイベントから分からないので全部抑える(data0014)
+#define ZONE_LLANE_CLIMB_MOTOR 95 // 上り坂の加速が区間の上限に +4 まで足すので、実際は 82 まで
+#define ZONE_START_MOTOR 85     // 走り始めから最初のイベントまでの出力の上限。下りの場所がイベントから分からないので全部抑える(data0014)
 // 左クランクのあとも、出た直後は出力を抑える。80 に戻って傾いたまま加速し、外へ落ちた(実車 data0086)
 #define ZONE_LCRANK_MS 1000
-#define ZONE_LCRANK_MOTOR 79
+#define ZONE_LCRANK_MOTOR 84
 // 走り始めの区間の右レーンは遅いので、同じ時間でも曲がりすぎる。ハンドルをさらに減らす(実車 data0087)
 #define LANE_RIGHT_START_LESS 1.0f
 #define ZONE_SLEW 0.1f           // 1ms に変える出力(%)
 // 最終の出力を下げるブレーキ。spdMotor を下げても、場所の上限より下には効かなかった(data0021: 31〜34 を読んでも出力 67 のまま線を外した)
-#define ZONE_BRAKE_ENC 36        // エンコーダの実値がこれ以上なら下げる
+#define ZONE_BRAKE_ENC 40        // エンコーダの実値がこれ以上なら下げる
 #define ZONE_BRAKE_RATE 0.15f     // 1ms に下げる出力(%)
 #define ZONE_BRAKE_MIN 50.0f     // 出力の下限(%)
-#define SPD_BRAKE_ENC 36         // 下り坂のブレーキ: エンコーダの実値がこれを超えたら強く下げる。35 だとカーブで 34 のまま入らず線を外した(data0161)
+#define SPD_BRAKE_ENC 40         // 下り坂のブレーキ: エンコーダの実値がこれを超えたら強く下げる。35 だとカーブで 34 のまま入らず線を外した(data0161)
 #define SPD_BRAKE_RATE 0.03f     // 超えた 1 につき、1ms に下げる出力(%)
 // クランクの手前(クロスを読んでから曲げ始めるまで)は、エンコーダを見て、決まった速さになるよう少しブレーキをかける。
 // 速さがそろえば、曲げ始めのタイミングは同じでよく、ほかの場所を速くしてもクランクは変わらない。
 // 上限を +3 したら曲げ始めの速さが 24〜26 → 29〜30 に上がり、曲がり始めが奥になって外へ落ちた(data0236, 0237)
-#define CRANK_DETECT_ROW 22 // クランクを探す行(小さいほど遠く、早く曲げ始める)。22 でも左右のクランクで少し外の白線へ寄った(動画 274)
-#define CRANK_APPROACH_ENC 26     // 曲げ始めの目標の速さ(エンコーダ。完走した回の曲げ始めは 23〜27)
+#define CRANK_DETECT_ROW 21 // クランクを探す行(小さいほど遠く、早く曲げ始める)。22 でも左右のクランクで少し外の白線へ寄った(動画 274)
+#define CRANK_APPROACH_ENC 28     // 曲げ始めの目標の速さ(エンコーダ。完走した回の曲げ始めは 23〜27)
 #define CRANK_APPROACH_K 7       // 目標より 1 速いごとに出力をこれだけ下げる
 #define CRANK_APPROACH_MIN -40    // 下げる下限(マイナスは逆転のブレーキ)
 // レーンチェンジの手前(ハーフを読んでから曲げ始めるまで)も、決まった速さにそろえる。旋回は決まった時間(右 133ms・左 150ms)なので、
@@ -353,7 +353,7 @@
 #define ENC_BAD_MOTOR_MAX 76
 #define ENC_VALID_MIN 4          // エンコーダがこれ未満を読んだら数え損ねとみなす
 #define ENC_HOLD_MS 500          // 数え損ねのとき、直前の値を使い続ける最長の時間(ms。これより長く 0 なら本当に止まったとみる)
-#define SPD_MOTOR_MAX 92         // 出力の上限(%)。86 だと速すぎてカーブで線を外した(data0145)
+#define SPD_MOTOR_MAX 99         // 出力の上限(%)。86 だと速すぎてカーブで線を外した(data0145)
 
 //------------------------------------------------------------------//
 // Constructor
