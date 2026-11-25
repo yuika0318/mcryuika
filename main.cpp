@@ -356,11 +356,11 @@
 #define LOST_MS 350               // 最長の時間(ms。通常トレースは 1ms ごとに動く)
 // カーブのきつさで決める速さの上限(上の説明)。完走した速い走り(data0274, 0285)で、遠くのずれ 50〜70 のときの速さは平均 33〜34、
 // 右クランク後の S 字はずれ 70 以上のまま速さ 33〜36 で入って外へ出た(data0294〜0297)
-#define CURVE_SPD_FROM 40
+#define CURVE_SPD_FROM 50
 #define CURVE_SPD_TO 75
-#define CURVE_SPD_HI 37.0f
-#define CURVE_SPD_LO 31.0f
-#define SPD_CAP_BRAKE_MUL 4.0f    // 上限を超えたときのブレーキの強さ(下り坂のブレーキの何倍か)
+#define CURVE_SPD_HI 38.0f
+#define CURVE_SPD_LO 33.0f
+#define SPD_CAP_BRAKE_MUL 2.0f    // 上限を超えたときのブレーキの強さ(下り坂のブレーキの何倍か)
 #define ENC_VALID_MIN 4          // エンコーダがこれ未満を読んだら数え損ねとみなす
 #define ENC_HOLD_MS 500          // 数え損ねのとき、直前の値を使い続ける最長の時間(ms。これより長く 0 なら本当に止まったとみる)
 #define SPD_MOTOR_MAX 99         // 出力の上限(%)。86 だと速すぎてカーブで線を外した(data0145)
