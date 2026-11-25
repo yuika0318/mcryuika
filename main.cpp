@@ -198,6 +198,7 @@
 #define LANE_LEFT_MORE_MAX 0.0f  // 増やす補正は使わない。線が左にあるときに増やすと通り越した(実車 data0044)
 // 右クランクのこの時間(ms)のあいだは、左レーンのハーフが少し欠けていても読む。左レーンは右クランクの約 2 秒後にある
 // (実車 data0011: 左 18・右 0・行全体 82 で見逃した)。この時間の外で緩めると誤検出が増える
+// 下の「右クランクのあとの左ハーフ用の判定」は、右レーン後の右クランク(その先が左ハーフ)のときだけ使う。左レーン後の右クランクのあとの S 字で車が振れたコマを左ハーフと読み、レーンチェンジしてしまった(data0297)
 #define HALF_LEFT_FROM_MS 1500
 #define HALF_LEFT_TO_MS 3000
 #define HALF_LEFT_N_MIN 75
@@ -354,7 +355,7 @@
 #define LOST_STEER 25             // そのときの舵(クランクと同じ)
 #define LOST_MS 350               // 最長の時間(ms。通常トレースは 1ms ごとに動く)
 #define SCURVE1_FROM_MS 500       // 右クランク後の 1 つ目の S 字: 出口からこの時間〜ZONE_CRANK_EARLY_TO_MS
-#define SCURVE1_SPD_MAX 35.0f     // その区間の速さの上限(完走した 0274・0285 の最大 35、落ちた黒電池の 0280 は 36)
+#define SCURVE1_SPD_MAX 31.0f     // その区間の速さの上限。35 では偏差 ±60〜70 の振れが続き、線が消えて外へ出た(data0294〜0297)。0230 のころ(速さ 26〜28)は ±50 で抜けていた
 #define LCURVE_SPD_FROM_MS 6000   // 左レーン後の下りの S 字: この時間〜ZONE_LCURVE_TO_MS
 #define LCURVE_SPD_MAX 36.0f      // その区間の速さの上限(完走した走りの最大 36〜37、黒電池は 37〜38)
 #define SPD_CAP_BRAKE_MUL 4.0f    // 上限を超えたときのブレーキの強さ(下り坂のブレーキの何倍か)
@@ -1533,7 +1534,7 @@ void intTimer(void)
                 lineflag_left = false;
                 lineflag_right = false;
             }
-            if (zoneKind == 1 && cnt1 >= HALF_LEFT_FROM_MS && cnt1 < HALF_LEFT_TO_MS && !lineflag_cross && !lineflag_left && !lineflag_right &&
+            if (zoneKind == 1 && crankLockMs == CRANK_LOCK_LONG_MS && cnt1 >= HALF_LEFT_FROM_MS && cnt1 < HALF_LEFT_TO_MS && !lineflag_cross && !lineflag_left && !lineflag_right &&
                 logBrightTotal >= HALF_LEFT_N_MIN && logLeftCount >= HALF_LEFT_L_MIN && logRightCount <= HALF_LEFT_R_MAX)
             {
                 lineflag_left = true;
