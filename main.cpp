@@ -198,7 +198,7 @@
 #define LANE_LEFT_MORE_MAX 0.0f  // 増やす補正は使わない。線が左にあるときに増やすと通り越した(実車 data0044)
 // 右クランクのこの時間(ms)のあいだは、左レーンのハーフが少し欠けていても読む。左レーンは右クランクの約 2 秒後にある
 // (実車 data0011: 左 18・右 0・行全体 82 で見逃した)。この時間の外で緩めると誤検出が増える
-// 下の「右クランクのあとの左ハーフ用の判定」は、右レーン後の右クランク(その先が左ハーフ)のときだけ使う。左レーン後の右クランクのあとの S 字で車が振れたコマを左ハーフと読み、レーンチェンジしてしまった(data0297)
+// HALF_LEFT_*: 右クランクのあとの左ハーフ用のゆるい判定(場所と時間で決めるコース専用の判定なので、いまは使っていない)
 #define HALF_LEFT_FROM_MS 1500
 #define HALF_LEFT_TO_MS 3000
 #define HALF_LEFT_N_MIN 75
@@ -354,10 +354,12 @@
 #define LOST_FROM 45              // 偏差がこれ以上のあとに線が消えたら、消えた側へ切り続ける
 #define LOST_STEER 25             // そのときの舵(クランクと同じ)
 #define LOST_MS 350               // 最長の時間(ms。通常トレースは 1ms ごとに動く)
-#define SCURVE1_FROM_MS 500       // 右クランク後の 1 つ目の S 字: 出口からこの時間〜ZONE_CRANK_EARLY_TO_MS
-#define SCURVE1_SPD_MAX 31.0f     // その区間の速さの上限。35 では偏差 ±60〜70 の振れが続き、線が消えて外へ出た(data0294〜0297)。0230 のころ(速さ 26〜28)は ±50 で抜けていた
-#define LCURVE_SPD_FROM_MS 6000   // 左レーン後の下りの S 字: この時間〜ZONE_LCURVE_TO_MS
-#define LCURVE_SPD_MAX 36.0f      // その区間の速さの上限(完走した走りの最大 36〜37、黒電池は 37〜38)
+// カーブのきつさで決める速さの上限(上の説明)。完走した速い走り(data0274, 0285)で、遠くのずれ 50〜70 のときの速さは平均 33〜34、
+// 右クランク後の S 字はずれ 70 以上のまま速さ 33〜36 で入って外へ出た(data0294〜0297)
+#define CURVE_SPD_FROM 40
+#define CURVE_SPD_TO 75
+#define CURVE_SPD_HI 37.0f
+#define CURVE_SPD_LO 31.0f
 #define SPD_CAP_BRAKE_MUL 4.0f    // 上限を超えたときのブレーキの強さ(下り坂のブレーキの何倍か)
 #define ENC_VALID_MIN 4          // エンコーダがこれ未満を読んだら数え損ねとみなす
 #define ENC_HOLD_MS 500          // 数え損ねのとき、直前の値を使い続ける最長の時間(ms。これより長く 0 なら本当に止まったとみる)
@@ -1534,11 +1536,6 @@ void intTimer(void)
                 lineflag_left = false;
                 lineflag_right = false;
             }
-            if (zoneKind == 1 && crankLockMs == CRANK_LOCK_LONG_MS && cnt1 >= HALF_LEFT_FROM_MS && cnt1 < HALF_LEFT_TO_MS && !lineflag_cross && !lineflag_left && !lineflag_right &&
-                logBrightTotal >= HALF_LEFT_N_MIN && logLeftCount >= HALF_LEFT_L_MIN && logRightCount <= HALF_LEFT_R_MAX)
-            {
-                lineflag_left = true;
-            }
             // 左右とも光ってクロスに見えても、8 行の数がクロスより少なく、中心線を基準に数えると片側だけなら、ハーフにする。
             // data0275: 走り出しで車が右にずれ(偏差 -26)、画面の中央で数えると左右とも 29 でクロスと読んだ。中心線基準では左 29・右 4
             if (lineflag_cross && logBrightTotal8 < CROSS_N8_MIN)
@@ -1647,11 +1644,19 @@ void intTimer(void)
             }
             // 落ちやすいカーブの区間は、エンコーダで測った速さの上限を決める(電池の強さで速さが変わっても、同じ速さで入る)。
             // 上限は、普通の電池で完走した走り(data0274, 0285)のその区間の最大の速さ。充電したての電池だとこれを超えて落ちた(data0280 など)
+            // 場所や時間ではなく、カメラの遠くの行(TRACE_FAR_ROW)のずれでカーブのきつさを見て、きついほど速さの上限を下げる(どのコースでも同じ考え方で働く)。
+            // |遠くのずれ| が CURVE_SPD_FROM 以下なら上限なし、CURVE_SPD_FROM〜CURVE_SPD_TO で CURVE_SPD_HI → CURVE_SPD_LO
             float spdCap = 999.0f;
-            if (zoneKind == 1 && cnt1 >= SCURVE1_FROM_MS && cnt1 < ZONE_CRANK_EARLY_TO_MS)
-                spdCap = SCURVE1_SPD_MAX;
-            if (zoneKind == 2 && cnt1 >= LCURVE_SPD_FROM_MS && cnt1 < ZONE_LCURVE_TO_MS)
-                spdCap = LCURVE_SPD_MAX;
+            {
+                int af = abs(deviationMedianFar);
+                if (af > CURVE_SPD_FROM)
+                {
+                    float r = (float)(af - CURVE_SPD_FROM) / (float)(CURVE_SPD_TO - CURVE_SPD_FROM);
+                    if (r > 1.0f)
+                        r = 1.0f;
+                    spdCap = CURVE_SPD_HI - (CURVE_SPD_HI - CURVE_SPD_LO) * r;
+                }
+            }
             float spdTarget = SPD_TARGET_ENC;
             if (spdTarget > spdCap - 1.0f)
                 spdTarget = spdCap - 1.0f;
