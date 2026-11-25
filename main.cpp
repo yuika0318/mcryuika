@@ -1877,7 +1877,7 @@ void intTimer(void)
             crankNewSeen = false;
             crankTrackValid = false;
             crankEndReady = false;
-            crankLockMs = (zoneKind == 4) ? CRANK_LOCK_LONG_MS : CRANK_LOCK_MS;
+            crankLockMs = CRANK_LOCK_MS; // 右レーン後の右クランクだけ長く追いかける処理(CRANK_LOCK_LONG_MS)は、練習コースの左ハーフ専用なのでやめた
             pattern = 41;
             encoder.clear();
             break;
