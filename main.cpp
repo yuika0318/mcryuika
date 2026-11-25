@@ -350,6 +350,9 @@
 #define ENC_BAD_ALPHA 0.05f       // 1 コマごとの移動平均の係数(約 20 コマ = 0.3 秒)
 #define ENC_BAD_RATE 0.4f
 #define ENC_BAD_MOTOR_MAX 76
+#define LOST_FROM 45              // 偏差がこれ以上のあとに線が消えたら、消えた側へ切り続ける
+#define LOST_STEER 25             // そのときの舵(クランクと同じ)
+#define LOST_MS 350               // 最長の時間(ms。通常トレースは 1ms ごとに動く)
 #define SCURVE1_FROM_MS 500       // 右クランク後の 1 つ目の S 字: 出口からこの時間〜ZONE_CRANK_EARLY_TO_MS
 #define SCURVE1_SPD_MAX 35.0f     // その区間の速さの上限(完走した 0274・0285 の最大 35、落ちた黒電池の 0280 は 36)
 #define LCURVE_SPD_FROM_MS 6000   // 左レーン後の下りの S 字: この時間〜ZONE_LCURVE_TO_MS
@@ -1765,6 +1768,28 @@ void intTimer(void)
             myHandleVal = (int)(-traceTrackX * TRACE_TRAP_GAIN);
         else
             myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : TRACE_P * nearScale) + deviationMedianFar * TRACE_FAR_K * farScale + deviationD23 * TRACE_D * dScale;
+        // 線が画面の端から外へ消えたとき(偏差が大きかった直後に 0 になった)は、消えた側へ LOST_STEER まで切り続ける(最長 LOST_MS)。
+        // 右クランク後の 1 つ目の S 字で、偏差 ±70 のあと線が見えなくなり、舵 13〜16 のまま戻れず外へ出た(data0294, 0295, 0296)
+        {
+            static int bigHandle = 0;
+            static int lostMs = 0;
+            bool normal = !((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < crankLockMs)) && laneLocked);
+            if (abs(deviationMedian23) >= LOST_FROM)
+            {
+                bigHandle = myHandleVal;
+                lostMs = 0;
+            }
+            else if (deviationMedian23 == 0 && bigHandle != 0 && normal && lostMs < LOST_MS)
+            {
+                lostMs++;
+                myHandleVal = (bigHandle > 0) ? LOST_STEER : -LOST_STEER;
+            }
+            else if (deviationMedian23 != 0)
+            {
+                bigHandle = 0;
+                lostMs = 0;
+            }
+        }
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= 1120 * 200)
