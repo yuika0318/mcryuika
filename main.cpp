@@ -51,6 +51,13 @@
                                 //   電池が冷たいと、同じ値でも 1 周 0.5 秒くらい遅い
 #define SPD_MOTOR_MAX 99        // 【いじってよい】出力の上限(%)。安全版 92、最速版 99。充電したての電池で速すぎるときは 92〜95 に下げる
 #define SPD_MOTOR_MIN 50        // 【基本いじらない】出力の下限(%)。下げると上り坂で止まりそうになる
+// 電池補正: 直線で「速さ ÷ 出力」を測って電池の強さを見る(元気な電池 0.35〜0.36、data0316 の弱った電池 0.295)。
+// 電池が弱いときだけ、区間の出力の上限・カーブの出力の上限・上り坂の出力の上限を、弱ったぶんだけ引き上げる。
+// 上限が出力で決まっていたので、電池が弱いと上限に張り付いて遅かった(data0316: 出力 85〜89 で速さ 25.7、元気な 0285 は 31.5。1 周 27.6 秒)。
+// 速すぎるときのブレーキはエンコーダの速さで決まっているので、引き上げても速さの上限は変わらない。電池が元気なときは何も変えない
+#define BATT_K_REF 0.34f        // 【基本いじらない】これより弱い電池だけ補正する(元気な電池は 0.35〜0.36。0.34 にして、元気な電池ではほぼ補正なし: 過去の速い走りで平均 1.00〜1.01 倍)
+#define BATT_COMP_MAX 1.15f     // 【いじってよい】上限を最大で何倍まで引き上げるか。1.0 にすると補正なし(前と同じ)。電池が弱い日に遅いなら 1.20
+#define BATT_K_ALPHA 0.0005f    // 【基本いじらない】電池の強さの移動平均の係数(直線を走った時間で 約 2 秒)
 
 // ---- ブレーキ ------------------------------------------------------
 #define SPD_BRAKE_ENC 40        // 【いじってよい】速さがこれを超えたら強いブレーキ(下り坂など)。SPD_TARGET_ENC + 1 くらいにする。
@@ -1489,6 +1496,15 @@ void traceSpeed(void)
             spdMotor = SPD_MOTOR_MIN;
         if (spdMotor > SPD_MOTOR_MAX)
             spdMotor = SPD_MOTOR_MAX;
+        // 電池の強さ(直線の 速さ ÷ 出力)を測って、上限をどれだけ引き上げるか(battComp)を決める
+        static float battK = BATT_K_REF;
+        if (abs(msd_handle) <= 3 && motorSpeed >= 75 && encNow >= 10.0f)
+            battK += (encNow / (float)motorSpeed - battK) * BATT_K_ALPHA;
+        float battComp = (battK > 0.01f) ? BATT_K_REF / battK : 1.0f;
+        if (battComp < 1.0f)
+            battComp = 1.0f;
+        if (battComp > BATT_COMP_MAX)
+            battComp = BATT_COMP_MAX;
         float zoneCap = 100.0f;
         if (zoneKind == 2 && cnt1 >= ZONE_LANE_FROM_MS && cnt1 < ZONE_LANE_TO_MS)
             zoneCap = ZONE_LANE_MOTOR;
@@ -1506,6 +1522,12 @@ void traceSpeed(void)
             zoneCap = ZONE_RLANE_CURVE_MOTOR;
         else if (zoneKind == 2 && cnt1 < ZONE_LANE_FROM_MS)
             zoneCap = ZONE_LLANE_CLIMB_MOTOR;
+        if (zoneCap < 100.0f)
+        {
+            zoneCap *= battComp; // 電池が弱いときは区間の上限を引き上げる
+            if (zoneCap > 100.0f)
+                zoneCap = 100.0f;
+        }
         if (zoneMotor > zoneCap)
             zoneMotor -= ZONE_SLEW;
         else if (zoneMotor < zoneCap)
@@ -1526,6 +1548,9 @@ void traceSpeed(void)
             float target = CURVE_TOP - CURVE_K * curveDev;
             if (target < CURVE_MIN)
                 target = CURVE_MIN;
+            target *= battComp; // 電池が弱いときはカーブの出力の上限も引き上げる
+            if (target > 100.0f)
+                target = 100.0f;
             if (target < curveCap)
                 curveCap = target;
             else
@@ -1543,7 +1568,9 @@ void traceSpeed(void)
             int upAdj = (int)((upTh - spdFast) * SPD_UP_GAIN);
             if (upAdj > SPD_UP_MAX)
                 upAdj = SPD_UP_MAX;
-            int upLimit = SPD_UP_MOTOR_MAX;
+            int upLimit = (int)(SPD_UP_MOTOR_MAX * battComp); // 電池が弱いときは上り坂の上限も引き上げる
+            if (upLimit > 100)
+                upLimit = 100;
             if (zoneCap < 100.0f && (int)zoneCap + SPD_UP_OVER_ZONE < upLimit)
                 upLimit = (int)zoneCap + SPD_UP_OVER_ZONE;
             if (motorSpeed < upLimit)
