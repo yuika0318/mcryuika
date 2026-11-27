@@ -21,6 +21,55 @@
 #include "mbed.h"
 #include <cstdio>
 //------------------------------------------------------------------//
+// ★ 大会当日にいじる設定 ★
+// ここの値を変えて書き込めば、ほかの場所を探さなくてよい。一度に変えるのは 1 つずつ、少しずつ
+//------------------------------------------------------------------//
+
+// ---- 光の加減(線の見え方) ----
+// 線が見えにくいとき(暖色系の照明・暗い会場)は TH_RATIO を下げる(0.75 など)。地面のノイズを線と間違えるときは上げる
+#define TH_RATIO 0.80f      // しきい値 = 地面 + (線 - 地面) * この値。下げるほど検出されやすい(元は最大輝度の 0.938 倍)
+#define TH_FRAME_MIN 0.75f // そのコマの線の明るさがいつもの何倍以上なら、そのコマに合わせてしきい値を下げるか。data0301・0303・0304・0285 で線を見落とすコマが半分くらいに減り、間違って光る帯は増えなかった(60 行目で計算)
+#define TH_MAX_MIN 190 // 線の明るさの平均の下限。暖色系の照明などで線が暗く映っても追従できるように 215 から下げた(元は下り坂でノイズを拾ったために入れた下限)
+
+// ---- アクセル(速さ) ----
+// SPD_TARGET_ENC が直線のふだんの速さ(エンコーダの値)。上げると速くなるがカーブで落ちやすい。1 ずつ変える
+// SPD_MOTOR_MAX は出力の上限(%)
+#define SPD_TARGET_ENC 39.0f    // 通常トレースの速さの目標(エンコーダの実値)。これより遅ければ出力を上げ、速ければ下げる
+#define SPD_MOTOR_MAX 99         // 出力の上限(%)。86 だと速すぎてカーブで線を外した(data0145)
+#define SPD_MOTOR_MIN 50         // 出力の下限(%)
+
+// ---- ブレーキ ----
+// SPD_BRAKE_ENC / ZONE_BRAKE_ENC: この速さを超えたらブレーキ(下り坂など)。下げるほど早くブレーキがかかる
+// CRANK_APPROACH_ENC: クランクに入る速さ。上げると曲がり始めが奥になり外へふくらむ
+// LANE_APPROACH_ENC: レーンチェンジに入る速さ
+#define SPD_BRAKE_ENC 40         // 下り坂のブレーキ: エンコーダの実値がこれを超えたら強く下げる。35 だとカーブで 34 のまま入らず線を外した(data0161)
+#define ZONE_BRAKE_ENC 40        // エンコーダの実値がこれ以上なら下げる
+#define CRANK_APPROACH_ENC 28     // 曲げ始めの目標の速さ(エンコーダ。完走した回の曲げ始めは 23〜27)
+#define LANE_APPROACH_ENC 22      // 曲げ始めの目標の速さ(完走した data0230 の曲げ始めは 20〜24)
+
+// ---- カーブ ----
+// カメラの遠くの行(10 行目)のずれでカーブのきつさを見て、速さの上限を決める
+// ずれが CURVE_SPD_FROM 以下なら上限なし、CURVE_SPD_TO 以上なら CURVE_SPD_LO。その間は CURVE_SPD_HI → CURVE_SPD_LO
+// カーブで落ちるときは CURVE_SPD_LO・CURVE_SPD_HI を 1 ずつ下げる
+#define CURVE_SPD_FROM 40
+#define CURVE_SPD_TO 75
+#define CURVE_SPD_HI 37.0f
+#define CURVE_SPD_LO 31.0f
+#define CURVE_CAP_DOWN 0.04f     // 上限を下げる速さ(1ms ごと。0.1 秒で 4)
+#define CURVE_CAP_UP 0.005f      // 上限を戻す速さ(1ms ごと。0.1 秒で 0.5)
+#define SPD_CAP_BRAKE_MUL 1.5f    // 上限を超えたときのブレーキの強さ(下り坂のブレーキの何倍か)
+
+// ---- ハンドル(舵) ----
+// TRACE_P: 手前のずれに掛ける強さ。TRACE_FAR_K: 遠くのずれ(先読み)。TRACE_D: 揺れ止め
+// カーブで外へふくらむなら TRACE_FAR_K を少し上げる。直線でふらふらするなら TRACE_P を少し下げる
+// LOST_STEER: 線が画面の外へ消えたときに切り続ける舵。CRANK_LOCK_MS: クランクのあと線を追いかける時間
+#define TRACE_P 0.18f
+#define TRACE_FAR_K 0.08f         // 遠くの偏差に掛けるゲイン
+#define TRACE_D 0.4f              // 1 フレームの偏差の動きに掛けるゲイン
+#define LOST_STEER 25             // そのときの舵(クランクと同じ)
+#define CRANK_LOCK_MS 700
+
+//------------------------------------------------------------------//
 // Define
 //------------------------------------------------------------------//
 // Motor PWM cycle
@@ -154,7 +203,6 @@
 // カーブの出口で振れて線を見失った(実車 data0199, 0200)。レーン後の追い方に D を足したら振れが減った(data0188)
 // 遠くを見る項。近く(23 行目)だけだとカーブに入ってから舵を切るので、速くすると外へふくらんだ。遠くの偏差を足して早めに切る
 #define TRACE_FAR_ROW 10 // 遠くの行(小さいほど遠く)。18 は手前の 23 行目とほぼ同じ値で先読みにならなかった。10 行目はカーブの入口で 1 コマ早く、23 行目の 1.5〜2 倍大きく動く(data0269)
-#define TRACE_FAR_K 0.08f         // 遠くの偏差に掛けるゲイン
 // 速いほど遠くを強く、手前を弱く、D を強くする(下の TRACE_GAIN_SPAN など)。速さ 25 で今までどおり
 // 速さ 25(今までの平均)で今までと同じ。速くなると、同じ時間で先のカーブに着くので、早めに切り始める
 #define TRACE_FAR_SPD_REF 25.0f
@@ -165,8 +213,6 @@
 // カーブの減速も、手前の行と遠くの行の大きいほうで決める(カーブに入る前から少し落とす)
 // 近くのゲイン。遠くの項を足したぶん下げて、合計(0.26)を元の 0.242 に近くする。0.242 + 0.10 では舵が強すぎ、
 // クランクの手前で振れてクランクの線を見つけられなかった(data0210, 0211)
-#define TRACE_P 0.18f
-#define TRACE_D 0.4f              // 1 フレームの偏差の動きに掛けるゲイン
 #define TRACE_D_MAX 9             // 偏差の動きの上限。15 では 23 行目の単発の跳び(線は動いていないのに 8→29)で舵が -10 蹴られ、左ハーフの手前で車がずれてクロスと読んだ(data0202)。ふだんの動きは 9 割が 5 以下
 // カーブの曲がり具合(23 行目の偏差の大きさ)に合わせて出力の上限を下げる。場所や時間で決めた上限では、電池や速さで
 // 同じカーブでも曲がり切れたり外れたりした(実車 data0199, 0200, 0208)。直線(偏差が小さい)では上限 92 のまま速く走る
@@ -189,7 +235,6 @@
 // 手前の 1 行だけ見る追いかけの舵は先読みがないので、通常トレースの半分くらいしか切れず、速いと線が画面の外へ出て落ちた
 // (data0285, 0311, 0314: 1.0〜1.2 秒の舵が式の 0.3〜0.4 倍、偏差 70。追いかけが効いていなかった 0307 の 1 回目は偏差 48 で通過)。
 // 0.6〜0.8 秒では追いかけの舵と通常トレースの舵の差がほぼ 0〜2(data0285〜0315 の全クランク)なので、700 で切り替えてもガクッとしない
-#define CRANK_LOCK_MS 700
 // 右レーンのあとの右クランクは、出口から左ハーフ(約 1.7 秒後)までまっすぐなので、ハーフまで線の追いかけを続ける。
 // 1200ms で通常トレースに切り替えると、23 行目の偏差が 18〜28 に跳んだ回で舵がガクッと動き、左ハーフまで左右に揺れ続けた
 // (data0229, 0230, 0231。0233 は揺れたままハーフを読み落として落ちた)。追いかけている間は舵 0〜-1 で安定していた。
@@ -274,9 +319,6 @@
 #define CRANK_CAND_R_MAX 8
 #define CRANK_CAND_WAIT_MS 20
 // 線の明るさの平均の下限(これ以下には下げない)
-#define TH_MAX_MIN 190 // 線の明るさの平均の下限。暖色系の照明などで線が暗く映っても追従できるように 215 から下げた(元は下り坂でノイズを拾ったために入れた下限)
-#define TH_FRAME_MIN 0.75f // そのコマの線の明るさがいつもの何倍以上なら、そのコマに合わせてしきい値を下げるか。data0301・0303・0304・0285 で線を見落とすコマが半分くらいに減り、間違って光る帯は増えなかった(60 行目で計算)
-#define TH_RATIO 0.80f      // しきい値 = 地面 + (線 - 地面) * この値。下げるほど検出されやすい(元は最大輝度の 0.938 倍)
 #define TH_ALPHA 0.05f      // 線・地面の明るさの移動平均の係数(1 フレームごと。時定数 約 0.3s)
 #define TH_DARK_DROP 0.6f   // 最大輝度がこの倍率より急に下がったフレームは、平均を更新せず前の値を使う
 #define TH_HOLD_MAX 40      // 上の状態がこのフレーム数(約 0.7s)続いたら、本当に暗くなったとみて追従する
@@ -288,12 +330,10 @@
 #define SPD_REF_INIT 8.0f       // 遅い平均の初期値(走り出しの目安)
 #define SPD_REF_HANDLE_MAX 8    // 遅い平均を更新する・上り坂の加速をするのは、舵がこれ以下(ほぼ直線)のときだけ
 #define SPD_REF_MIN_ENC 4       // 遅い平均は、停止中・極端に遅いとき(これ未満)は更新しない(停止が多い日に平地の目安が下がり続けないように)
-#define SPD_TARGET_ENC 39.0f    // 通常トレースの速さの目標(エンコーダの実値)。これより遅ければ出力を上げ、速ければ下げる
 #define SPD_VALID_ENC 20         // エンコーダはよく 0 や途中の値を読むので、これ以上を読んだときだけ目標と比べる
 // 平地の速さの目安は、これ倍より速いサンプル(下り坂)ではほとんど更新しない(1/8 の速さ)。下り坂で目安が上がり、ブレーキが働かなくなっていた(data0084: 目安 9→15)
 #define SPD_REF_LEARN_MAX 1.3f
 #define SPD_RATE 0.01f           // 目標との差 1 につき、1ms に変える出力(%)
-#define SPD_MOTOR_MIN 50         // 出力の下限(%)
 // 上り坂の加速。速さが平地の目安のこの倍率より遅いと、遅れた分だけ出力を足す。場所のブレーキの上限より優先する
 #define SPD_UP_RATIO 0.45f
 #define SPD_UP_GAIN 5.0f
@@ -334,21 +374,17 @@
 #define LANE_RIGHT_START_LESS 1.0f
 #define ZONE_SLEW 0.1f           // 1ms に変える出力(%)
 // 最終の出力を下げるブレーキ。spdMotor を下げても、場所の上限より下には効かなかった(data0021: 31〜34 を読んでも出力 67 のまま線を外した)
-#define ZONE_BRAKE_ENC 40        // エンコーダの実値がこれ以上なら下げる
 #define ZONE_BRAKE_RATE 0.15f     // 1ms に下げる出力(%)
 #define ZONE_BRAKE_MIN 50.0f     // 出力の下限(%)
-#define SPD_BRAKE_ENC 40         // 下り坂のブレーキ: エンコーダの実値がこれを超えたら強く下げる。35 だとカーブで 34 のまま入らず線を外した(data0161)
 #define SPD_BRAKE_RATE 0.03f     // 超えた 1 につき、1ms に下げる出力(%)
 // クランクの手前(クロスを読んでから曲げ始めるまで)は、エンコーダを見て、決まった速さになるよう少しブレーキをかける。
 // 速さがそろえば、曲げ始めのタイミングは同じでよく、ほかの場所を速くしてもクランクは変わらない。
 // 上限を +3 したら曲げ始めの速さが 24〜26 → 29〜30 に上がり、曲がり始めが奥になって外へ落ちた(data0236, 0237)
 #define CRANK_DETECT_ROW 21 // クランクを探す行(小さいほど遠く、早く曲げ始める)。22 でも左右のクランクで少し外の白線へ寄った(動画 274)
-#define CRANK_APPROACH_ENC 28     // 曲げ始めの目標の速さ(エンコーダ。完走した回の曲げ始めは 23〜27)
 #define CRANK_APPROACH_K 7       // 目標より 1 速いごとに出力をこれだけ下げる
 #define CRANK_APPROACH_MIN -40    // 下げる下限(マイナスは逆転のブレーキ)
 // レーンチェンジの手前(ハーフを読んでから曲げ始めるまで)も、決まった速さにそろえる。旋回は決まった時間(右 133ms・左 150ms)なので、
 // 入る速さがそろえば毎回同じだけ寄る。以前はハーフ直前の出力でブレーキの長さを決めていたが、出力と速さは場所でずれる
-#define LANE_APPROACH_ENC 22      // 曲げ始めの目標の速さ(完走した data0230 の曲げ始めは 20〜24)
 // エンコーダが壊れかけたとき(走っているのに 0〜3 ばかり読む)は、速さを使う処理が働かない。
 // data0252, 0253 は 86〜87% のコマで 0〜3 になり、クランク手前のブレーキも速すぎるときのブレーキも効かず、S 字で落ち、左クランクで回りすぎた。
 // 出力 50 以上で走っているのに 0〜3 を読む割合(移動平均)が ENC_BAD_RATE を超えたら「壊れた」とみなし、
@@ -357,20 +393,11 @@
 #define ENC_BAD_RATE 0.4f
 #define ENC_BAD_MOTOR_MAX 76
 #define LOST_FROM 45              // 偏差がこれ以上のあとに線が消えたら、消えた側へ切り続ける
-#define LOST_STEER 25             // そのときの舵(クランクと同じ)
 #define LOST_MS 350               // 最長の時間(ms。通常トレースは 1ms ごとに動く)
 // カーブのきつさで決める速さの上限(上の説明)。完走した速い走り(data0274, 0285)で、遠くのずれ 50〜70 のときの速さは平均 33〜34、
 // 右クランク後の S 字はずれ 70 以上のまま速さ 33〜36 で入って外へ出た(data0294〜0297)
-#define CURVE_SPD_FROM 40
-#define CURVE_SPD_TO 75
-#define CURVE_SPD_HI 37.0f
-#define CURVE_SPD_LO 31.0f
-#define CURVE_CAP_DOWN 0.04f     // 上限を下げる速さ(1ms ごと。0.1 秒で 4)
-#define CURVE_CAP_UP 0.005f      // 上限を戻す速さ(1ms ごと。0.1 秒で 0.5)
-#define SPD_CAP_BRAKE_MUL 1.5f    // 上限を超えたときのブレーキの強さ(下り坂のブレーキの何倍か)
 #define ENC_VALID_MIN 4          // エンコーダがこれ未満を読んだら数え損ねとみなす
 #define ENC_HOLD_MS 500          // 数え損ねのとき、直前の値を使い続ける最長の時間(ms。これより長く 0 なら本当に止まったとみる)
-#define SPD_MOTOR_MAX 99         // 出力の上限(%)。86 だと速すぎてカーブで線を外した(data0145)
 
 //------------------------------------------------------------------//
 // Constructor
@@ -1250,6 +1277,326 @@ static void WaitVsync(const int32_t wait_count)
 //------------------------------------------------------------------//
 // Interrupt function( intTimer )
 //------------------------------------------------------------------//
+//------------------------------------------------------------------//
+// 通常トレース(pattern 11)の中身。case 11 が長くなったので 3 つに分けた
+//   traceCheckMarks : クロス・ハーフの判定
+//   traceSpeed      : 速さ(アクセル・ブレーキ・カーブの減速)
+//   traceSteer      : 舵
+// 1ms ごとに case 11 から呼ばれる。中身は分ける前と同じ
+//------------------------------------------------------------------//
+// クロス・ハーフの判定。見つけたら pattern を 21(クロス)か 51(ハーフ)にする
+void traceCheckMarks(void)
+{
+    // 検出を始めるまでの待ち時間。900ms だと、レーンチェンジの 450ms 後に来た右クランクのクロスを見逃した
+    // (実車 data0066)。待ち時間の直後 300〜900ms に偽の線は出ていなかったので、LINE_DETECT_WAIT_MS に短くした
+    if (cnt1 > ((zoneKind == 2) ? LINE_DETECT_WAIT_LLANE_MS : (zoneKind == 4) ? LINE_DETECT_WAIT_LANE_MS : ((zoneKind == 5) ? LINE_DETECT_WAIT_LCRANK_MS : (zoneKind == 1) ? LINE_DETECT_WAIT_RCRANK_MS : LINE_DETECT_WAIT_MS)))
+    {
+        if (!lineflag_cross && (((lineflag_left || lineflag_right) && logBrightTotal >= CROSS_N_MIN && logBrightTotal8 >= CROSS_N8_MIN) ||
+                                (logLeftCount2 >= CROSS_NEAR_MIN && logRightCount2 >= CROSS_NEAR_MIN &&
+                                 !(logBrightTotal >= HALF_N_MIN && logBrightTotal8 < CROSS_N8_MIN && ((logLeftCount < HALF_LINE_MIN) != (logRightCount < HALF_LINE_MIN))))))
+        {
+            lineflag_cross = true;
+            lineflag_left = false;
+            lineflag_right = false;
+        }
+        // 片側だけの反応で行全体が HALF_N_MIN 未満のものは、ハーフでもクロスでもない。中心線 1 本が判定の窓を埋めただけ
+        // (坂の上など。実車 data0121: 左 28・右 0・行全体 45)。data0076〜0122 の 18 件はすべて誤検出で、本物のハーフは 87 以上だった
+        if (!lineflag_cross && (lineflag_left != lineflag_right) && logBrightTotal < HALF_N_MIN)
+        {
+            lineflag_left = false;
+            lineflag_right = false;
+        }
+        // 左右とも光ってクロスに見えても、8 行の数がクロスより少なく、中心線を基準に数えると片側だけなら、ハーフにする。
+        // data0275: 走り出しで車が右にずれ(偏差 -26)、画面の中央で数えると左右とも 29 でクロスと読んだ。中心線基準では左 29・右 4
+        if (lineflag_cross && logBrightTotal8 < CROSS_N8_MIN)
+        {
+            if (logLeftCountC >= HALF_C_LIT_MIN && logRightCountC <= HALF_C_DARK_MAX)
+            {
+                lineflag_cross = false;
+                lineflag_left = true;
+                lineflag_right = false;
+            }
+            else if (logRightCountC >= HALF_C_LIT_MIN && logLeftCountC <= HALF_C_DARK_MAX)
+            {
+                lineflag_cross = false;
+                lineflag_left = false;
+                lineflag_right = true;
+            }
+        }
+        // ハーフ: 光った側が HALF_LINE_MIN 以上、反対側が HALF_DARK_MAX 以下
+        if (!lineflag_cross && !lineflag_left && !lineflag_right && logBrightTotal >= HALF_N_MIN)
+        {
+            if (logLeftCount >= HALF_LINE_MIN && logRightCount <= HALF_DARK_MAX)
+            {
+                lineflag_left = true;
+            }
+            else if (logRightCount >= HALF_LINE_MIN && logLeftCount <= HALF_DARK_MAX)
+            {
+                lineflag_right = true;
+            }
+        }
+        // 8 行で数えた行全体がクロスと同じくらい多ければ、片側だけ光って見えてもクロスにする。
+        // data0255 は右クランク手前のクロスを右ハーフ(左 3・右 29、8 行で 156)と読み、レーンチェンジして落ちた
+        if (!lineflag_cross && (lineflag_left || lineflag_right) && logBrightTotal8 >= CROSS_N8_MIN)
+        {
+            lineflag_cross = true;
+            lineflag_left = false;
+            lineflag_right = false;
+        }
+        if (lineflag_cross)
+        {
+            encoder.clear();
+            pattern = 21;
+        }
+
+        else if (lineflag_right)
+        {
+            encoder.clear();
+            pattern = 51;
+            laneStraightMotorPower = 80;
+            laneDistance = 125;
+
+            laneCutMin = LANE_CUT_MIN_RIGHT;
+            laneCutMax = LANE_CUT_FALLBACK_RIGHT;
+            laneTurnDelay = LANE_TURN_DELAY_RIGHT;
+            laneMaxMs = LANE_MAX_MS_RIGHT;
+            // 強く曲げて短く切る(舵・内側モータとも強め、旋回 125ms)。以前: -11.9 / 75・62 / 160ms
+            laneHandleVal = -17.8f;
+            laneMotorPowerLeft = 85;
+            laneMotorPowerRight = 40;
+            laneCounterMotorPowerRight = 40; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
+        }
+        else if (lineflag_left)
+        {
+            encoder.clear();
+            pattern = 51;
+            laneStraightMotorPower = 80;
+            laneDistance = 140;
+
+            laneCutMin = 0;
+            laneCutMax = LANE_CUT_FALLBACK_LEFT;
+            laneTurnDelay = LANE_TURN_DELAY_LEFT;
+            laneMaxMs = LANE_MAX_MS_LEFT;
+            // 強く曲げて短く切る(旋回 130ms)。以前: 11.5 / 60・70 / 165ms
+            laneHandleVal = 16.5f;
+            laneMotorPowerLeft = 40;
+            laneMotorPowerRight = 85;
+            laneCounterMotorPowerRight = 85; // 旋回(55)で実際に使う右モータ(以前は 0 だった)
+        }
+    }
+}
+
+// 速さを決める。結果は motorSpeed に入る
+void traceSpeed(void)
+{
+    motorAcsel = 74;  // ログの基準の出力
+    // 速さの制御。目標より遅ければ出力を上げ、速ければ下げる。
+    // エンコーダは走っていても 0 を読むことがあるので、SPD_VALID_ENC 以上を読んだときの値だけ使う
+    {
+        // エンコーダが 0〜3 を読んだコマは数え損ねとみなし、直前のまともな値を使う(最長 ENC_HOLD_MS)。
+        // 0 をそのまま使うと、遅い(上り坂)と思って出力を足し、下り坂のブレーキもかからず、速いまま S 字に入って落ちた
+        // (data0235: 走行中の 44% のコマで 0〜3。下り坂の出力が 50 → 79〜81)。data0229 は 0%、0231 は 9%、0234 は 68% と増えている
+        float encRaw = (float)encoder.getCnt();
+        static float encGood = 0.0f;
+        static int encBadMs = 0;
+        float encNow = encRaw;
+        if (encRaw >= ENC_VALID_MIN)
+        {
+            encGood = encRaw;
+            encBadMs = 0;
+        }
+        else if (encBadMs < ENC_HOLD_MS)
+        {
+            encBadMs++;
+            encNow = encGood;
+        }
+        spdFast += (encNow - spdFast) * SPD_FAST_ALPHA;
+        if (abs(msd_handle) <= SPD_REF_HANDLE_MAX && encNow >= SPD_REF_MIN_ENC)
+        {
+            float refAlpha = (encNow <= spdRef * SPD_REF_LEARN_MAX) ? SPD_REF_ALPHA : SPD_REF_ALPHA / 8.0f;
+            spdRef += (encNow - spdRef) * refAlpha;
+        }
+        // 落ちやすいカーブの区間は、エンコーダで測った速さの上限を決める(電池の強さで速さが変わっても、同じ速さで入る)。
+        // 上限は、普通の電池で完走した走り(data0274, 0285)のその区間の最大の速さ。充電したての電池だとこれを超えて落ちた(data0280 など)
+        // 場所や時間ではなく、カメラの遠くの行(TRACE_FAR_ROW)のずれでカーブのきつさを見て、きついほど速さの上限を下げる(どのコースでも同じ考え方で働く)。
+        // |遠くのずれ| が CURVE_SPD_FROM 以下なら上限なし、CURVE_SPD_FROM〜CURVE_SPD_TO で CURVE_SPD_HI → CURVE_SPD_LO
+        float spdCap = 999.0f;
+        {
+            int af = abs(deviationMedianFar);
+            if (af > CURVE_SPD_FROM)
+            {
+                float r = (float)(af - CURVE_SPD_FROM) / (float)(CURVE_SPD_TO - CURVE_SPD_FROM);
+                if (r > 1.0f)
+                    r = 1.0f;
+                spdCap = CURVE_SPD_HI - (CURVE_SPD_HI - CURVE_SPD_LO) * r;
+            }
+        }
+        // 上限はなめらかに変える(下げるのは CURVE_CAP_DOWN、戻すのは CURVE_CAP_UP ずつ、1ms ごと)。
+        // コマごとに遠くのずれが変わって上限が上下し、カーブの中でブレーキをかけたり戻したりしてガタガタした(data0313: カーブ中の出力の動き 0.51 → 0.75)
+        {
+            static float capSmooth = CURVE_SPD_HI;
+            float target = (spdCap < CURVE_SPD_HI) ? spdCap : CURVE_SPD_HI;
+            if (target < capSmooth)
+            {
+                capSmooth -= CURVE_CAP_DOWN;
+                if (capSmooth < target)
+                    capSmooth = target;
+            }
+            else
+            {
+                capSmooth += CURVE_CAP_UP;
+                if (capSmooth > target)
+                    capSmooth = target;
+            }
+            spdCap = (spdCap >= 999.0f && capSmooth >= CURVE_SPD_HI) ? 999.0f : capSmooth;
+        }
+        float spdTarget = SPD_TARGET_ENC;
+        if (spdTarget > spdCap - 1.0f)
+            spdTarget = spdCap - 1.0f;
+        float spdBrake = SPD_BRAKE_ENC;
+        if (spdBrake > spdCap)
+            spdBrake = spdCap;
+        if (encNow >= SPD_VALID_ENC)
+        {
+            spdMotor += (spdTarget - encNow) * SPD_RATE;
+        }
+        if (encNow > spdBrake)
+        {
+            spdMotor -= (encNow - spdBrake) * SPD_BRAKE_RATE * ((spdCap < 999.0f) ? SPD_CAP_BRAKE_MUL : 1.0f);
+        }
+        if (spdMotor < SPD_MOTOR_MIN)
+            spdMotor = SPD_MOTOR_MIN;
+        if (spdMotor > SPD_MOTOR_MAX)
+            spdMotor = SPD_MOTOR_MAX;
+        float zoneCap = 100.0f;
+        if (zoneKind == 2 && cnt1 >= ZONE_LANE_FROM_MS && cnt1 < ZONE_LANE_TO_MS)
+            zoneCap = ZONE_LANE_MOTOR;
+        else if (zoneKind == 2 && cnt1 >= ZONE_LANE_TO_MS && cnt1 < ZONE_LCURVE_TO_MS)
+            zoneCap = ZONE_LCURVE_MOTOR;
+        if (zoneKind == 1 && cnt1 >= ZONE_CRANK_FROM_MS && cnt1 < ZONE_CRANK_TO_MS)
+            zoneCap = (cnt1 < ZONE_CRANK_EARLY_TO_MS) ? ZONE_CRANK_EARLY_MOTOR : ZONE_CRANK_MOTOR;
+        if (zoneKind == 3)
+            zoneCap = ZONE_START_MOTOR;
+        if (zoneKind == 5 && cnt1 < ZONE_LCRANK_MS)
+            zoneCap = ZONE_LCRANK_MOTOR;
+        if ((zoneKind == 2 || zoneKind == 4) && cnt1 < ZONE_RECOVER_MS)
+            zoneCap = ZONE_RECOVER_MOTOR;
+        else if (zoneKind == 4 && cnt1 < ZONE_RLANE_CURVE_TO_MS)
+            zoneCap = ZONE_RLANE_CURVE_MOTOR;
+        else if (zoneKind == 2 && cnt1 < ZONE_LANE_FROM_MS)
+            zoneCap = ZONE_LLANE_CLIMB_MOTOR;
+        if (zoneMotor > zoneCap)
+            zoneMotor -= ZONE_SLEW;
+        else if (zoneMotor < zoneCap)
+            zoneMotor += ZONE_SLEW;
+        if (encNow >= ZONE_BRAKE_ENC || encNow > spdCap)
+        {
+            if (zoneMotor > spdMotor)
+                zoneMotor = spdMotor;
+            zoneMotor -= ZONE_BRAKE_RATE;
+            if (zoneMotor < ZONE_BRAKE_MIN)
+                zoneMotor = ZONE_BRAKE_MIN;
+        }
+        motorSpeed = (int)((spdMotor < zoneMotor) ? spdMotor : zoneMotor);
+        {
+            int curveDev = abs(deviationMedian23);
+            if (abs(deviationMedianFar) > curveDev)
+                curveDev = abs(deviationMedianFar);
+            float target = CURVE_TOP - CURVE_K * curveDev;
+            if (target < CURVE_MIN)
+                target = CURVE_MIN;
+            if (target < curveCap)
+                curveCap = target;
+            else
+            {
+                curveCap += CURVE_RELEASE;
+                if (curveCap > target)
+                    curveCap = target;
+            }
+            if (motorSpeed > (int)curveCap)
+                motorSpeed = (int)curveCap;
+        }
+        float upTh = spdRef * SPD_UP_RATIO;
+        if (spdFast < upTh && abs(msd_handle) <= SPD_UP_HANDLE_MAX)
+        {
+            int upAdj = (int)((upTh - spdFast) * SPD_UP_GAIN);
+            if (upAdj > SPD_UP_MAX)
+                upAdj = SPD_UP_MAX;
+            int upLimit = SPD_UP_MOTOR_MAX;
+            if (zoneCap < 100.0f && (int)zoneCap + SPD_UP_OVER_ZONE < upLimit)
+                upLimit = (int)zoneCap + SPD_UP_OVER_ZONE;
+            if (motorSpeed < upLimit)
+            {
+                motorSpeed += upAdj;
+                if (motorSpeed > upLimit)
+                    motorSpeed = upLimit;
+            }
+        }
+        logSpdAdj = motorSpeed - motorAcsel;
+        logSpdFast = (int)(spdFast * 10);
+        logSpdRef = (int)(spdRef * 10);
+    }
+    if (encBad && motorSpeed > ENC_BAD_MOTOR_MAX)
+        motorSpeed = ENC_BAD_MOTOR_MAX;
+}
+
+// 舵を決める。返した値を handle() に渡す
+int traceSteer(void)
+{
+    int myHandleVal;
+    {
+        // 速いほど、手前の偏差のゲインを下げて遠くのゲインを上げ、D(揺れ止め)を強くする。速さ 25 で今までどおり、35 で最大。
+        // 速さ 35 で手前・遠く・D を同じ割合で強くしていたら、S 字で偏差 ±60 の揺れが止まらず外れた(data0247)
+        float w = (spdFast - TRACE_FAR_SPD_REF) / TRACE_GAIN_SPAN;
+        if (w < 0.0f)
+            w = 0.0f;
+        if (w > 1.0f)
+            w = 1.0f;
+        nearScale = 1.0f - TRACE_NEAR_CUT * w;
+        farScale = 1.0f + TRACE_FAR_ADD * w;
+        dScale = 1.0f + TRACE_D_ADD * w;
+    }
+    if ((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < crankLockMs)) && laneLocked)
+    {
+        myHandleVal = (int)(-laneLockX * LANE_LOCK_GAIN);
+        if (zoneKind == 2 || zoneKind == 4)
+        {
+            myHandleVal = (int)(-(laneLockX * LANE_LOCK_GAIN + laneLockD * LANE_LOCK_D));
+            if (myHandleVal > LANE_LOCK_HANDLE_LIM)
+                myHandleVal = LANE_LOCK_HANDLE_LIM;
+            if (myHandleVal < -LANE_LOCK_HANDLE_LIM)
+                myHandleVal = -LANE_LOCK_HANDLE_LIM;
+        }
+    }
+    else if (traceTrap && abs(deviationMedian23) < TRACE_TRAP_DEV_MAX && abs(traceTrackX) >= TRACE_TRAP_FAR)
+        myHandleVal = (int)(-traceTrackX * TRACE_TRAP_GAIN);
+    else
+        myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : TRACE_P * nearScale) + deviationMedianFar * TRACE_FAR_K * farScale + deviationD23 * TRACE_D * dScale;
+    // 線が画面の端から外へ消えたとき(偏差が大きかった直後に 0 になった)は、消えた側へ LOST_STEER まで切り続ける(最長 LOST_MS)。
+    // 右クランク後の 1 つ目の S 字で、偏差 ±70 のあと線が見えなくなり、舵 13〜16 のまま戻れず外へ出た(data0294, 0295, 0296)
+    {
+        static int bigHandle = 0;
+        static int lostMs = 0;
+        bool normal = !((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < crankLockMs)) && laneLocked);
+        if (abs(deviationMedian23) >= LOST_FROM)
+        {
+            bigHandle = myHandleVal;
+            lostMs = 0;
+        }
+        else if (deviationMedian23 == 0 && bigHandle != 0 && normal && lostMs < LOST_MS)
+        {
+            lostMs++;
+            myHandleVal = (bigHandle > 0) ? LOST_STEER : -LOST_STEER;
+        }
+        else if (deviationMedian23 != 0)
+        {
+            bigHandle = 0;
+            lostMs = 0;
+        }
+    }
+    return myHandleVal;
+}
+
 void intTimer(void)
 {
     static int counter = 0; // Only variable for image process
@@ -1524,304 +1871,11 @@ void intTimer(void)
 
         crankMotorPowerOUT = 60;
         crankMotorPowerIN = 40;
-        // 検出を始めるまでの待ち時間。900ms だと、レーンチェンジの 450ms 後に来た右クランクのクロスを見逃した
-        // (実車 data0066)。待ち時間の直後 300〜900ms に偽の線は出ていなかったので、LINE_DETECT_WAIT_MS に短くした
-        if (cnt1 > ((zoneKind == 2) ? LINE_DETECT_WAIT_LLANE_MS : (zoneKind == 4) ? LINE_DETECT_WAIT_LANE_MS : ((zoneKind == 5) ? LINE_DETECT_WAIT_LCRANK_MS : (zoneKind == 1) ? LINE_DETECT_WAIT_RCRANK_MS : LINE_DETECT_WAIT_MS)))
-        {
-            if (!lineflag_cross && (((lineflag_left || lineflag_right) && logBrightTotal >= CROSS_N_MIN && logBrightTotal8 >= CROSS_N8_MIN) ||
-                                    (logLeftCount2 >= CROSS_NEAR_MIN && logRightCount2 >= CROSS_NEAR_MIN &&
-                                     !(logBrightTotal >= HALF_N_MIN && logBrightTotal8 < CROSS_N8_MIN && ((logLeftCount < HALF_LINE_MIN) != (logRightCount < HALF_LINE_MIN))))))
-            {
-                lineflag_cross = true;
-                lineflag_left = false;
-                lineflag_right = false;
-            }
-            // 片側だけの反応で行全体が HALF_N_MIN 未満のものは、ハーフでもクロスでもない。中心線 1 本が判定の窓を埋めただけ
-            // (坂の上など。実車 data0121: 左 28・右 0・行全体 45)。data0076〜0122 の 18 件はすべて誤検出で、本物のハーフは 87 以上だった
-            if (!lineflag_cross && (lineflag_left != lineflag_right) && logBrightTotal < HALF_N_MIN)
-            {
-                lineflag_left = false;
-                lineflag_right = false;
-            }
-            // 左右とも光ってクロスに見えても、8 行の数がクロスより少なく、中心線を基準に数えると片側だけなら、ハーフにする。
-            // data0275: 走り出しで車が右にずれ(偏差 -26)、画面の中央で数えると左右とも 29 でクロスと読んだ。中心線基準では左 29・右 4
-            if (lineflag_cross && logBrightTotal8 < CROSS_N8_MIN)
-            {
-                if (logLeftCountC >= HALF_C_LIT_MIN && logRightCountC <= HALF_C_DARK_MAX)
-                {
-                    lineflag_cross = false;
-                    lineflag_left = true;
-                    lineflag_right = false;
-                }
-                else if (logRightCountC >= HALF_C_LIT_MIN && logLeftCountC <= HALF_C_DARK_MAX)
-                {
-                    lineflag_cross = false;
-                    lineflag_left = false;
-                    lineflag_right = true;
-                }
-            }
-            // ハーフ: 光った側が HALF_LINE_MIN 以上、反対側が HALF_DARK_MAX 以下
-            if (!lineflag_cross && !lineflag_left && !lineflag_right && logBrightTotal >= HALF_N_MIN)
-            {
-                if (logLeftCount >= HALF_LINE_MIN && logRightCount <= HALF_DARK_MAX)
-                {
-                    lineflag_left = true;
-                }
-                else if (logRightCount >= HALF_LINE_MIN && logLeftCount <= HALF_DARK_MAX)
-                {
-                    lineflag_right = true;
-                }
-            }
-            // 8 行で数えた行全体がクロスと同じくらい多ければ、片側だけ光って見えてもクロスにする。
-            // data0255 は右クランク手前のクロスを右ハーフ(左 3・右 29、8 行で 156)と読み、レーンチェンジして落ちた
-            if (!lineflag_cross && (lineflag_left || lineflag_right) && logBrightTotal8 >= CROSS_N8_MIN)
-            {
-                lineflag_cross = true;
-                lineflag_left = false;
-                lineflag_right = false;
-            }
-            if (lineflag_cross)
-            {
-                encoder.clear();
-                pattern = 21;
-            }
-
-            else if (lineflag_right)
-            {
-                encoder.clear();
-                pattern = 51;
-                laneStraightMotorPower = 80;
-                laneDistance = 125;
-
-                laneCutMin = LANE_CUT_MIN_RIGHT;
-                laneCutMax = LANE_CUT_FALLBACK_RIGHT;
-                laneTurnDelay = LANE_TURN_DELAY_RIGHT;
-                laneMaxMs = LANE_MAX_MS_RIGHT;
-                // 強く曲げて短く切る(舵・内側モータとも強め、旋回 125ms)。以前: -11.9 / 75・62 / 160ms
-                laneHandleVal = -17.8f;
-                laneMotorPowerLeft = 85;
-                laneMotorPowerRight = 40;
-                laneCounterMotorPowerRight = 40; // 旋回(55)で実際に使う右モータ。以前は未設定で常に 0 だった
-            }
-            else if (lineflag_left)
-            {
-                encoder.clear();
-                pattern = 51;
-                laneStraightMotorPower = 80;
-                laneDistance = 140;
-
-                laneCutMin = 0;
-                laneCutMax = LANE_CUT_FALLBACK_LEFT;
-                laneTurnDelay = LANE_TURN_DELAY_LEFT;
-                laneMaxMs = LANE_MAX_MS_LEFT;
-                // 強く曲げて短く切る(旋回 130ms)。以前: 11.5 / 60・70 / 165ms
-                laneHandleVal = 16.5f;
-                laneMotorPowerLeft = 40;
-                laneMotorPowerRight = 85;
-                laneCounterMotorPowerRight = 85; // 旋回(55)で実際に使う右モータ(以前は 0 だった)
-            }
-        }
+        traceCheckMarks(); // クロス・ハーフを見つけたら、次の動き(pattern)を決める
         
-        motorAcsel = 74;  // ログの基準の出力
-        // 速さの制御。目標より遅ければ出力を上げ、速ければ下げる。
-        // エンコーダは走っていても 0 を読むことがあるので、SPD_VALID_ENC 以上を読んだときの値だけ使う
-        {
-            // エンコーダが 0〜3 を読んだコマは数え損ねとみなし、直前のまともな値を使う(最長 ENC_HOLD_MS)。
-            // 0 をそのまま使うと、遅い(上り坂)と思って出力を足し、下り坂のブレーキもかからず、速いまま S 字に入って落ちた
-            // (data0235: 走行中の 44% のコマで 0〜3。下り坂の出力が 50 → 79〜81)。data0229 は 0%、0231 は 9%、0234 は 68% と増えている
-            float encRaw = (float)encoder.getCnt();
-            static float encGood = 0.0f;
-            static int encBadMs = 0;
-            float encNow = encRaw;
-            if (encRaw >= ENC_VALID_MIN)
-            {
-                encGood = encRaw;
-                encBadMs = 0;
-            }
-            else if (encBadMs < ENC_HOLD_MS)
-            {
-                encBadMs++;
-                encNow = encGood;
-            }
-            spdFast += (encNow - spdFast) * SPD_FAST_ALPHA;
-            if (abs(msd_handle) <= SPD_REF_HANDLE_MAX && encNow >= SPD_REF_MIN_ENC)
-            {
-                float refAlpha = (encNow <= spdRef * SPD_REF_LEARN_MAX) ? SPD_REF_ALPHA : SPD_REF_ALPHA / 8.0f;
-                spdRef += (encNow - spdRef) * refAlpha;
-            }
-            // 落ちやすいカーブの区間は、エンコーダで測った速さの上限を決める(電池の強さで速さが変わっても、同じ速さで入る)。
-            // 上限は、普通の電池で完走した走り(data0274, 0285)のその区間の最大の速さ。充電したての電池だとこれを超えて落ちた(data0280 など)
-            // 場所や時間ではなく、カメラの遠くの行(TRACE_FAR_ROW)のずれでカーブのきつさを見て、きついほど速さの上限を下げる(どのコースでも同じ考え方で働く)。
-            // |遠くのずれ| が CURVE_SPD_FROM 以下なら上限なし、CURVE_SPD_FROM〜CURVE_SPD_TO で CURVE_SPD_HI → CURVE_SPD_LO
-            float spdCap = 999.0f;
-            {
-                int af = abs(deviationMedianFar);
-                if (af > CURVE_SPD_FROM)
-                {
-                    float r = (float)(af - CURVE_SPD_FROM) / (float)(CURVE_SPD_TO - CURVE_SPD_FROM);
-                    if (r > 1.0f)
-                        r = 1.0f;
-                    spdCap = CURVE_SPD_HI - (CURVE_SPD_HI - CURVE_SPD_LO) * r;
-                }
-            }
-            // 上限はなめらかに変える(下げるのは CURVE_CAP_DOWN、戻すのは CURVE_CAP_UP ずつ、1ms ごと)。
-            // コマごとに遠くのずれが変わって上限が上下し、カーブの中でブレーキをかけたり戻したりしてガタガタした(data0313: カーブ中の出力の動き 0.51 → 0.75)
-            {
-                static float capSmooth = CURVE_SPD_HI;
-                float target = (spdCap < CURVE_SPD_HI) ? spdCap : CURVE_SPD_HI;
-                if (target < capSmooth)
-                {
-                    capSmooth -= CURVE_CAP_DOWN;
-                    if (capSmooth < target)
-                        capSmooth = target;
-                }
-                else
-                {
-                    capSmooth += CURVE_CAP_UP;
-                    if (capSmooth > target)
-                        capSmooth = target;
-                }
-                spdCap = (spdCap >= 999.0f && capSmooth >= CURVE_SPD_HI) ? 999.0f : capSmooth;
-            }
-            float spdTarget = SPD_TARGET_ENC;
-            if (spdTarget > spdCap - 1.0f)
-                spdTarget = spdCap - 1.0f;
-            float spdBrake = SPD_BRAKE_ENC;
-            if (spdBrake > spdCap)
-                spdBrake = spdCap;
-            if (encNow >= SPD_VALID_ENC)
-            {
-                spdMotor += (spdTarget - encNow) * SPD_RATE;
-            }
-            if (encNow > spdBrake)
-            {
-                spdMotor -= (encNow - spdBrake) * SPD_BRAKE_RATE * ((spdCap < 999.0f) ? SPD_CAP_BRAKE_MUL : 1.0f);
-            }
-            if (spdMotor < SPD_MOTOR_MIN)
-                spdMotor = SPD_MOTOR_MIN;
-            if (spdMotor > SPD_MOTOR_MAX)
-                spdMotor = SPD_MOTOR_MAX;
-            float zoneCap = 100.0f;
-            if (zoneKind == 2 && cnt1 >= ZONE_LANE_FROM_MS && cnt1 < ZONE_LANE_TO_MS)
-                zoneCap = ZONE_LANE_MOTOR;
-            else if (zoneKind == 2 && cnt1 >= ZONE_LANE_TO_MS && cnt1 < ZONE_LCURVE_TO_MS)
-                zoneCap = ZONE_LCURVE_MOTOR;
-            if (zoneKind == 1 && cnt1 >= ZONE_CRANK_FROM_MS && cnt1 < ZONE_CRANK_TO_MS)
-                zoneCap = (cnt1 < ZONE_CRANK_EARLY_TO_MS) ? ZONE_CRANK_EARLY_MOTOR : ZONE_CRANK_MOTOR;
-            if (zoneKind == 3)
-                zoneCap = ZONE_START_MOTOR;
-            if (zoneKind == 5 && cnt1 < ZONE_LCRANK_MS)
-                zoneCap = ZONE_LCRANK_MOTOR;
-            if ((zoneKind == 2 || zoneKind == 4) && cnt1 < ZONE_RECOVER_MS)
-                zoneCap = ZONE_RECOVER_MOTOR;
-            else if (zoneKind == 4 && cnt1 < ZONE_RLANE_CURVE_TO_MS)
-                zoneCap = ZONE_RLANE_CURVE_MOTOR;
-            else if (zoneKind == 2 && cnt1 < ZONE_LANE_FROM_MS)
-                zoneCap = ZONE_LLANE_CLIMB_MOTOR;
-            if (zoneMotor > zoneCap)
-                zoneMotor -= ZONE_SLEW;
-            else if (zoneMotor < zoneCap)
-                zoneMotor += ZONE_SLEW;
-            if (encNow >= ZONE_BRAKE_ENC || encNow > spdCap)
-            {
-                if (zoneMotor > spdMotor)
-                    zoneMotor = spdMotor;
-                zoneMotor -= ZONE_BRAKE_RATE;
-                if (zoneMotor < ZONE_BRAKE_MIN)
-                    zoneMotor = ZONE_BRAKE_MIN;
-            }
-            motorSpeed = (int)((spdMotor < zoneMotor) ? spdMotor : zoneMotor);
-            {
-                int curveDev = abs(deviationMedian23);
-                if (abs(deviationMedianFar) > curveDev)
-                    curveDev = abs(deviationMedianFar);
-                float target = CURVE_TOP - CURVE_K * curveDev;
-                if (target < CURVE_MIN)
-                    target = CURVE_MIN;
-                if (target < curveCap)
-                    curveCap = target;
-                else
-                {
-                    curveCap += CURVE_RELEASE;
-                    if (curveCap > target)
-                        curveCap = target;
-                }
-                if (motorSpeed > (int)curveCap)
-                    motorSpeed = (int)curveCap;
-            }
-            float upTh = spdRef * SPD_UP_RATIO;
-            if (spdFast < upTh && abs(msd_handle) <= SPD_UP_HANDLE_MAX)
-            {
-                int upAdj = (int)((upTh - spdFast) * SPD_UP_GAIN);
-                if (upAdj > SPD_UP_MAX)
-                    upAdj = SPD_UP_MAX;
-                int upLimit = SPD_UP_MOTOR_MAX;
-                if (zoneCap < 100.0f && (int)zoneCap + SPD_UP_OVER_ZONE < upLimit)
-                    upLimit = (int)zoneCap + SPD_UP_OVER_ZONE;
-                if (motorSpeed < upLimit)
-                {
-                    motorSpeed += upAdj;
-                    if (motorSpeed > upLimit)
-                        motorSpeed = upLimit;
-                }
-            }
-            logSpdAdj = motorSpeed - motorAcsel;
-            logSpdFast = (int)(spdFast * 10);
-            logSpdRef = (int)(spdRef * 10);
-        }
-        if (encBad && motorSpeed > ENC_BAD_MOTOR_MAX)
-            motorSpeed = ENC_BAD_MOTOR_MAX;
+        traceSpeed();      // 速さ(アクセル・ブレーキ・カーブの減速)を決めて motorSpeed に入れる
         motor(motorSpeed, motorSpeed);
-        {
-            // 速いほど、手前の偏差のゲインを下げて遠くのゲインを上げ、D(揺れ止め)を強くする。速さ 25 で今までどおり、35 で最大。
-            // 速さ 35 で手前・遠く・D を同じ割合で強くしていたら、S 字で偏差 ±60 の揺れが止まらず外れた(data0247)
-            float w = (spdFast - TRACE_FAR_SPD_REF) / TRACE_GAIN_SPAN;
-            if (w < 0.0f)
-                w = 0.0f;
-            if (w > 1.0f)
-                w = 1.0f;
-            nearScale = 1.0f - TRACE_NEAR_CUT * w;
-            farScale = 1.0f + TRACE_FAR_ADD * w;
-            dScale = 1.0f + TRACE_D_ADD * w;
-        }
-        if ((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < crankLockMs)) && laneLocked)
-        {
-            myHandleVal = (int)(-laneLockX * LANE_LOCK_GAIN);
-            if (zoneKind == 2 || zoneKind == 4)
-            {
-                myHandleVal = (int)(-(laneLockX * LANE_LOCK_GAIN + laneLockD * LANE_LOCK_D));
-                if (myHandleVal > LANE_LOCK_HANDLE_LIM)
-                    myHandleVal = LANE_LOCK_HANDLE_LIM;
-                if (myHandleVal < -LANE_LOCK_HANDLE_LIM)
-                    myHandleVal = -LANE_LOCK_HANDLE_LIM;
-            }
-        }
-        else if (traceTrap && abs(deviationMedian23) < TRACE_TRAP_DEV_MAX && abs(traceTrackX) >= TRACE_TRAP_FAR)
-            myHandleVal = (int)(-traceTrackX * TRACE_TRAP_GAIN);
-        else
-            myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : TRACE_P * nearScale) + deviationMedianFar * TRACE_FAR_K * farScale + deviationD23 * TRACE_D * dScale;
-        // 線が画面の端から外へ消えたとき(偏差が大きかった直後に 0 になった)は、消えた側へ LOST_STEER まで切り続ける(最長 LOST_MS)。
-        // 右クランク後の 1 つ目の S 字で、偏差 ±70 のあと線が見えなくなり、舵 13〜16 のまま戻れず外へ出た(data0294, 0295, 0296)
-        {
-            static int bigHandle = 0;
-            static int lostMs = 0;
-            bool normal = !((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < crankLockMs)) && laneLocked);
-            if (abs(deviationMedian23) >= LOST_FROM)
-            {
-                bigHandle = myHandleVal;
-                lostMs = 0;
-            }
-            else if (deviationMedian23 == 0 && bigHandle != 0 && normal && lostMs < LOST_MS)
-            {
-                lostMs++;
-                myHandleVal = (bigHandle > 0) ? LOST_STEER : -LOST_STEER;
-            }
-            else if (deviationMedian23 != 0)
-            {
-                bigHandle = 0;
-                lostMs = 0;
-            }
-        }
+        myHandleVal = traceSteer(); // 舵の角度を決める
         handle(myHandleVal);
 
         if (encoder.getCourseCount() >= 1120 * 200)
