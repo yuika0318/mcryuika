@@ -1526,7 +1526,9 @@ void traceSpeed(void)
             zoneCap = ZONE_RLANE_CURVE_MOTOR;
         else if (zoneKind == 2 && cnt1 < ZONE_LANE_FROM_MS)
             zoneCap = ZONE_LLANE_CLIMB_MOTOR;
-        if (zoneCap < 100.0f)
+        // レーンチェンジから戻った直後(ZONE_RECOVER_MS)は引き上げない。引き上げると出力が 81〜84 → 90〜96 になり、
+        // 線が見えない時間が長くなって(82〜133ms → 161ms)、右レーンのあと奥の結束バンド側へふくらんだ(data0326〜0331: ずれ 70 以上が 15 回中 8 回)
+        if (zoneCap < 100.0f && !((zoneKind == 2 || zoneKind == 4) && cnt1 < ZONE_RECOVER_MS))
         {
             zoneCap *= battComp; // 電池が弱いときは区間の上限を引き上げる
             if (zoneCap > 100.0f)
