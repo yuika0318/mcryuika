@@ -89,6 +89,8 @@
                                 //   0.26 以上はクランクの手前で振れて、クランクを見つけられなかった(data0210, 0211)
 #define TRACE_FAR_K 0.08f       // 【いじってよい】遠く(10 行目)のずれに掛ける強さ(先読み)。カーブの入口で遅れて外へふくらむなら 0.09〜0.10
 #define TRACE_D 0.4f            // 【基本いじらない】ずれの動きに掛ける強さ(揺れ止め)
+#define TRACE_FLOOR_FROM 25     // 【基本いじらない】手前(60 行目)の線がこれ以上ずれていて、23 行目の偏差と食い違ったら、手前の線に向けて最低限切る(坂の下のカーブ対策)
+#define TRACE_FLOOR_MISS 3      // 【基本いじらない】手前の線が見えなくなってから、何コマまでその位置を使うか(約 50ms)
 #define LOST_STEER 25           // 【基本いじらない】線が画面の端から消えたとき、消えた側へ切り続ける舵(クランクと同じ強さ。いちばん大きい切れ角)
 #define CRANK_LOCK_MS 700       // 【基本いじらない】クランクのあと、手前の 1 行だけで線を追いかける時間(ms)。1200 だと右クランク後の S 字の入口でも
                                 //   追いかけが続き、舵が半分しか切れずに落ちた(data0285, 0311, 0314)。短くしすぎると、出た直後に別の線をつかむ
@@ -609,6 +611,7 @@ volatile int laneLockX = 0;       // 復帰後に追っている線の位置(画
 volatile int laneLockD = 0;        // 追っている線の 1 フレームの動き(右が正)
 volatile int traceTrackX = 0;      // 通常トレース中に追っているセンターラインの位置(60 行目、右が正)
 volatile bool traceTrackValid = false;
+volatile int traceTrackMiss = 0;    // 追っている線が見つからなかったコマ数
 volatile bool traceTrap = false;   // 線が 2 本映って真ん中に線がない
 volatile bool laneLocked = false; // 線をつかんだら true
 volatile int crankLeftMs = CRANK_LEFT_MS; // 今回の左クランクの時間(ms)
@@ -1619,7 +1622,21 @@ int traceSteer(void)
     else if (traceTrap && abs(deviationMedian23) < TRACE_TRAP_DEV_MAX && abs(traceTrackX) >= TRACE_TRAP_FAR)
         myHandleVal = (int)(-traceTrackX * TRACE_TRAP_GAIN);
     else
+    {
         myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : TRACE_P * nearScale) + deviationMedianFar * TRACE_FAR_K * farScale + deviationD23 * TRACE_D * dScale;
+        // 手前(60 行目)で追っている線が大きくずれているのに、23 行目の偏差が反対を向いた・小さすぎるときは、手前の線に向けて最低これだけ切る。
+        // 坂の下のカーブで、ほかのコースの線が何本も映って 23 行目の偏差が 47 → 16 → -13 と跳び、手前の線は左 -24〜-44 に見えていたのに
+        // 舵が 0〜逆向きになって外へ出た(data0317。0310, 0313 も同じ場所)。完走したログ(data0285)でこの下限が効くのは、線が一瞬消えた 7 コマだけ
+        if (traceTrackValid && traceTrackMiss <= TRACE_FLOOR_MISS && abs(traceTrackX) >= TRACE_FLOOR_FROM &&
+            (deviationMedian23 * traceTrackX > 0 || abs(deviationMedian23) * 10 < abs(traceTrackX) * 7))
+        {
+            int floorHandle = (int)(-traceTrackX * TRACE_TRAP_GAIN);
+            if (floorHandle > 0 && myHandleVal < floorHandle)
+                myHandleVal = floorHandle;
+            if (floorHandle < 0 && myHandleVal > floorHandle)
+                myHandleVal = floorHandle;
+        }
+    }
     // 線が画面の端から外へ消えたとき(偏差が大きかった直後に 0 になった)は、消えた側へ LOST_STEER まで切り続ける(最長 LOST_MS)。
     // 右クランク後の 1 つ目の S 字で、偏差 ±70 のあと線が見えなくなり、舵 13〜16 のまま戻れず外へ出た(data0294, 0295, 0296)
     {
@@ -2957,6 +2974,7 @@ void createLineFlag(int rowNum)
         {
             traceTrackX = bands[0];
             traceTrackValid = true;
+            traceTrackMiss = 0;
         }
         else if (traceTrackValid)
         {
@@ -2967,7 +2985,12 @@ void createLineFlag(int rowNum)
                     pick = bands[i];
             }
             if (pick != 999)
+            {
                 traceTrackX = pick;
+                traceTrackMiss = 0;
+            }
+            else if (traceTrackMiss < 1000)
+                traceTrackMiss++; // 追っている線が見つからなかったコマ数(手前の線で舵の下限を決めるのは、直近で見えていたときだけ)
         }
         traceTrap = traceTrackValid && nb >= 2 && nearCount == 0;
     }
