@@ -89,6 +89,9 @@
                                 //   0.26 以上はクランクの手前で振れて、クランクを見つけられなかった(data0210, 0211)
 #define TRACE_FAR_K 0.08f       // 【いじってよい】遠く(10 行目)のずれに掛ける強さ(先読み)。カーブの入口で遅れて外へふくらむなら 0.09〜0.10
 #define TRACE_D 0.4f            // 【基本いじらない】ずれの動きに掛ける強さ(揺れ止め)
+#define TRACE_BIG_FROM 30       // 【いじってよい】手前のずれがこれより大きいと、舵を足し始める(カーブで外へふくらみかけたとき)
+#define TRACE_BIG_K 0.15f       // 【いじってよい】超えたずれ 1 につき足す舵。0 にすると前と同じ。ずれ 60 なら +4.5(今の舵 約 11 → 約 15)。
+                                //   カーブで外へ出るなら 0.2、カーブの中でガタガタ揺れるなら 0.1 に下げる
 #define LOST_STEER 25           // 【基本いじらない】線が画面の端から消えたとき、消えた側へ切り続ける舵(クランクと同じ強さ。いちばん大きい切れ角)
 #define CRANK_LOCK_MS 700       // 【基本いじらない】クランクのあと、手前の 1 行だけで線を追いかける時間(ms)。1200 だと右クランク後の S 字の入口でも
                                 //   追いかけが続き、舵が半分しか切れずに落ちた(data0285, 0311, 0314)。短くしすぎると、出た直後に別の線をつかむ
@@ -1626,7 +1629,13 @@ int traceSteer(void)
     else if (traceTrap && abs(deviationMedian23) < TRACE_TRAP_DEV_MAX && abs(traceTrackX) >= TRACE_TRAP_FAR)
         myHandleVal = (int)(-traceTrackX * TRACE_TRAP_GAIN);
     else
+    {
         myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : TRACE_P * nearScale) + deviationMedianFar * TRACE_FAR_K * farScale + deviationD23 * TRACE_D * dScale;
+        // ずれが大きいとき(カーブで外へふくらみかけたとき)だけ、超えた分に比例して舵を足す。小さいずれ(直線)は今までどおり
+        int bigDev = abs(deviationMedian23);
+        if (bigDev > TRACE_BIG_FROM)
+            myHandleVal += (int)((deviationMedian23 > 0 ? 1.0f : -1.0f) * (bigDev - TRACE_BIG_FROM) * TRACE_BIG_K);
+    }
     // 線が画面の端から外へ消えたとき(偏差が大きかった直後に 0 になった)は、消えた側へ LOST_STEER まで切り続ける(最長 LOST_MS)。
     // 右クランク後の 1 つ目の S 字で、偏差 ±70 のあと線が見えなくなり、舵 13〜16 のまま戻れず外へ出た(data0294, 0295, 0296)
     {
