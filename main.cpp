@@ -91,6 +91,11 @@
 #define CRANK_APPROACH_ENC 27   // 【いじってよい】クランクで曲がり始めるときの速さ。クロスを読んだら、この速さまでブレーキ(case 22・23)。
                                 //   完走した回の曲がり始めは 23〜28。29〜30 にしたら曲がり始めが奥になって外へ落ちた(data0236, 0237)。
                                 //   安全版 26、最速版 28。クランクで外の白線に寄る・落ちるなら 1 下げる
+#define CRANK_FWD_ONLY 1       // 【いじってよい】1 = クランクを左右のモーターとも正転で曲げる(内側を逆転させない)。0 = 今までどおり内側を逆転
+#define CRANK_FWD_INNER 15      // 【いじってよい】正転で曲げるときの内側のモーターの出力(%)。曲がり足りず外へ出るなら 0〜10、回りすぎるなら 25〜30
+#define CRANK_FWD_APPROACH_ENC 22 // 【いじってよい】正転で曲げるときのクランクに入る速さ。正転は小さく回れないので、逆転(27)より遅く入る。外へ出るなら 1 ずつ下げる
+#define CRANK_FWD_EXTRA_MS 150  // 【基本いじらない】正転は回るのが遅いので、回す時間の上限をこれだけ延ばす(回し終わりはふだんどおりカメラで決める)
+#define CRANK_APPROACH_USE (CRANK_FWD_ONLY ? CRANK_FWD_APPROACH_ENC : CRANK_APPROACH_ENC)
 #define LANE_APPROACH_ENC 21    // 【いじってよい】レーンチェンジで曲がり始めるときの速さ。ハーフを読んだら、この速さまでブレーキ(case 52・53)。
                                 //   完走した回は 20〜24。いちばん安全な版は 21。レーンチェンジでふくらむなら 1 下げる
 
@@ -2045,7 +2050,7 @@ void intTimer(void)
         // 速ければ、速いぶんだけ出力を下げる(下げすぎたら逆転してブレーキ)。電池が元気でも冷たくても、同じ速さでクランクに入れる。
         // 前の版は決まった出力(motor(60, 60) など)だったので、電池の強さで曲がり始めの速さが変わり、外へふくらむ回があった
         {
-            int mp = crankApproachMotor(60, CRANK_APPROACH_ENC);
+            int mp = crankApproachMotor(60, CRANK_APPROACH_USE);
             motor(mp, mp);
         }
         myHandleVal = allDeviation[20] * 0.2;
@@ -2080,8 +2085,11 @@ void intTimer(void)
             led_m(100, 1, 1, 0);
             handle(25);
         
-            crankLeftMs = (zoneKind == 3) ? (CRANK_LEFT_MS + CRANK_LEFT_START_EXTRA_MS) : CRANK_LEFT_MS;
-            motor(-100, 100);
+            crankLeftMs = ((zoneKind == 3) ? (CRANK_LEFT_MS + CRANK_LEFT_START_EXTRA_MS) : CRANK_LEFT_MS) + (CRANK_FWD_ONLY ? CRANK_FWD_EXTRA_MS : 0);
+            if (CRANK_FWD_ONLY)
+                motor(CRANK_FWD_INNER, 100); // 正転だけで曲げる(内側のモーターも正転)
+            else
+                motor(-100, 100);
             crankNewSeen = false;
             crankTrackValid = false;
             crankEndReady = false;
@@ -2096,9 +2104,12 @@ void intTimer(void)
             // 右クランクと判断
             cnt1 = 0;
             led_m(100, 0, 1, 1);
-            crankRightMs = (cnt1 < CRANK_FAST_P23_MS) ? CRANK_RIGHT_FAST_MS : CRANK_RIGHT_MS;
+            crankRightMs = ((cnt1 < CRANK_FAST_P23_MS) ? CRANK_RIGHT_FAST_MS : CRANK_RIGHT_MS) + (CRANK_FWD_ONLY ? CRANK_FWD_EXTRA_MS : 0);
             handle(-23);
-            motor(100, -90);
+            if (CRANK_FWD_ONLY)
+                motor(100, CRANK_FWD_INNER); // 正転だけで曲げる(内側のモーターも正転)
+            else
+                motor(100, -90);
             crankNewSeen = false;
             crankTrackValid = false;
             crankEndReady = false;
@@ -2113,7 +2124,7 @@ void intTimer(void)
         }
         // クランクを探しているあいだも、速さを CRANK_APPROACH_ENC にそろえる(ふだんの出力は 45。速ければ下げる。case 22 と同じ)
         {
-            int mp = crankApproachMotor(45, CRANK_APPROACH_ENC);
+            int mp = crankApproachMotor(45, CRANK_APPROACH_USE);
             motor(mp, mp);
         }
         myHandleVal = allDeviation[20] * 0.2;
