@@ -2038,7 +2038,10 @@ void intTimer(void)
 
         led_m(100, 1, 0, 1);
         // 左クランクは出口の偏差が +36〜+64 と曲がり不足が続いたため(data0049, 0059, 0062, 0073)、410ms から 460ms に延ばした
-        if ((cnt1 >= CRANK_END_MIN_LEFT_MS && crankEndReady) || cnt1 >= crankLeftMs + CRANK_END_EXTEND_MS + (!crankBothSeen ? CRANK_LEFT_MORE_MS : 0))
+        // 新しい線(センターライン)が入ってきたのに、まだ真ん中寄り(-40)まで来ていないときも、2 本見えていても最大 CRANK_LEFT_MORE_MS 回し続ける。
+        // 2 本見えたら延長しない決まりだったので、センターラインが左端 -73 に入ってきたばかりの 467ms で回すのをやめ、回り足りずに外へ落ちかけた(data0334)。
+        // data0279〜0334 の 70 回の左クランクで、この延長が働くのは 9 回(どれも出口でセンターラインが -47〜-74 に残っていた回)
+        if ((cnt1 >= CRANK_END_MIN_LEFT_MS && crankEndReady) || cnt1 >= crankLeftMs + CRANK_END_EXTEND_MS + ((!crankBothSeen || (crankNewSeen && !crankEndReady)) ? CRANK_LEFT_MORE_MS : 0))
         {
             //while(1) motor(0, 0);
             encoder.clear();
