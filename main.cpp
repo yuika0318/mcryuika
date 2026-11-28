@@ -65,24 +65,6 @@
 #define BATT_K_REF 0.34f        // 【基本いじらない】これより弱い電池だけ補正する(元気な電池は 0.35〜0.36。0.34 にして、元気な電池ではほぼ補正なし: 過去の速い走りで平均 1.00〜1.01 倍)
 #define BATT_COMP_MAX 1.15f     // 【いじってよい】上限を最大で何倍まで引き上げるか。1.0 にすると補正なし(前と同じ)。電池が弱い日に遅いなら 1.20
 #define BATT_K_ALPHA 0.0005f    // 【基本いじらない】電池の強さの移動平均の係数(直線を走った時間で 約 2 秒)
-// カメラでエンコーダの数え方のずれを直す。エンコーダは車輪の滑りで、同じ区間でも回によって 1〜2 割ちがう数を数えた
-// (data0351: 12,700 で 24.17 秒、data0356: 15,100 で 25.9 秒)。クロス・ハーフの横線が画面の 20 行目から 60 行目まで流れる時間 × エンコーダの値
-// (数え方だけで決まる)が ENC_CAM_REF になるように、エンコーダの値に倍率を掛ける。ログの 174 列目がその倍率 × 1000
-#define ENC_CAM_ON 1            // 【いじってよい】1 で補正する。0 にすると補正しない(前と同じ)
-#define ENC_CAM_INIT 0.92f     // 【いじってよい】走り出してから最初の横線を見るまでの倍率(ENC_CAM_ON が 0 のときはずっとこの倍率)。
-                                //   エンコーダの輪ゴムを新しくしたら多めに数えるようになった(カメラで測った値 2284〜2368、前の輪ゴムで 24.3 秒のときは約 2140)ので、
-                                //   2050 ÷ 約 2330 = 0.88。輪ゴムを替えたら、走ったログから測り直す
-#define ENC_CAM_REF 2140.0f     // 【いじってよい】目標の値。24.3 秒の走り(data0348)の数え方に合わせた。大きくすると遅く、小さくすると速くなる(2000 で約 7% 速い)
-                                //   2140 → 2050 で、カーブ・直線を約 4% 速くした。クランク・レーンに入る本当の速さは 24.3 秒の走りと同じになるように、
-                                //   CRANK_APPROACH_ENC 28 → 27、LANE_APPROACH_ENC 23 → 21 にした(どれも補正したあとのエンコーダの値で比べるため)
-#define ENC_CAM_ROW_A 20        // 【基本いじらない】測り始める行
-#define ENC_CAM_ROW_B 60        // 【基本いじらない】測り終わる行
-#define ENC_CAM_T_MIN 35.0f     // 【基本いじらない】この時間(ms)より短い・長いものは測り間違いとして使わない
-#define ENC_CAM_T_MAX 150.0f
-#define ENC_CAM_E_MIN 15.0f     // 【基本いじらない】遅すぎるとき(エンコーダの値がこれ未満)は使わない
-#define ENC_CAM_ALPHA 0.3f      // 【基本いじらない】1 回測るごとに平均へ混ぜる割合
-#define ENC_CAM_K_MIN 0.8f      // 【基本いじらない】倍率の下限・上限
-#define ENC_CAM_K_MAX 1.2f
 
 // ---- ブレーキ ------------------------------------------------------
 #define SPD_BRAKE_ENC 45        // 【いじってよい】速さがこれを超えたら強いブレーキ(下り坂など)。SPD_TARGET_ENC + 1 くらいにする。
@@ -91,20 +73,7 @@
 #define CRANK_APPROACH_ENC 28   // 【いじってよい】クランクで曲がり始めるときの速さ。クロスを読んだら、この速さまでブレーキ(case 22・23)。
                                 //   完走した回の曲がり始めは 23〜28。29〜30 にしたら曲がり始めが奥になって外へ落ちた(data0236, 0237)。
                                 //   安全版 26、最速版 28。クランクで外の白線に寄る・落ちるなら 1 下げる
-#define CRANK_FWD_ONLY 1       // 【いじってよい】1 = クランクを左右のモーターとも正転で曲げる(内側を逆転させない)。0 = 今までどおり内側を逆転
-                                //   正転だけで曲げたら右クランクで回り足りず(出口のずれ -76)、左右に振られて落ちた(data0366)ので 0 に戻した
-#define CRANK_FWD_INNER_RIGHT 5 // 【いじってよい】右クランクの内側(右モーター)の出力。0 では内側すぎて怖かった(動画 367)ので 10。まだ内側なら 15、外へ出るなら 5
-                                //   10 では外からの大回りになった(動画 369、data0368・0369)ので 5
-#define CRANK_FWD_INNER 5      // 【いじってよい】正転で曲げるときの内側のモーターの出力(%)。曲がり足りず外へ出るなら 0〜10、回りすぎるなら 25〜30
-                                //   左クランクの内側(左モーター)。0 では内側へ落ちそうだった(動画 370)ので 5
-                                //   内側 15・入る速さ 22 では右クランクで回り足りず(出口のずれ -76、data0366)、内側 0(逆転はしない)・入る速さ 19 にした
-#define CRANK_FWD_APPROACH_ENC 19 // 【いじってよい】正転で曲げるときのクランクに入る速さ。正転は小さく回れないので、逆転(27)より遅く入る。外へ出るなら 1 ずつ下げる
-#define CRANK_FWD_END_MIN_LEFT_MS 320 // 【いじってよい】正転で曲げるとき、左クランクをこれより早くやめない(ms)。370 では線が -15 まで来ても回り続け、
-                                //   回りすぎて内側へ落ちかけた(data0371: 317ms で線 -38、ちょうどいい)。まだ内側なら 300、外へ出るなら 350
-#define CRANK_FWD_EXTRA_MS 150  // 【基本いじらない】正転は回るのが遅いので、回す時間の上限をこれだけ延ばす(回し終わりはふだんどおりカメラで決める)
-#define CRANK_APPROACH_USE (CRANK_FWD_ONLY ? CRANK_FWD_APPROACH_ENC : CRANK_APPROACH_ENC)
-#define LANE_APPROACH_ENC 20    // 【いじってよい】レーンチェンジで曲がり始めるときの速さ。ハーフを読んだら、この速さまでブレーキ(case 52・53)。
-                                //   左レーンで結束バンドに触れ、右レーンも触れそうだった(data0367: 入る速さ 23〜25)ので 22 → 20
+#define LANE_APPROACH_ENC 22    // 【いじってよい】レーンチェンジで曲がり始めるときの速さ。ハーフを読んだら、この速さまでブレーキ(case 52・53)。
                                 //   完走した回は 20〜24。いちばん安全な版は 21。レーンチェンジでふくらむなら 1 下げる
 
 // ---- カーブ --------------------------------------------------------
@@ -114,8 +83,8 @@
 // 練習コースの右クランク後の S 字(R450 の連続)は、遠くのずれが 60〜75 になる
 #define CURVE_SPD_FROM 40       // 【いじってよい】遠くのずれがこれより大きいと減速し始める。ゆるいカーブでも落ちるなら 35 に下げる
 #define CURVE_SPD_TO 75         // 【基本いじらない】遠くのずれがこれ以上で、上限がいちばん低くなる(画面の端がだいたい 75〜80)
-#define CURVE_SPD_HI 41.0f      // 【いじってよい】ゆるめのカーブの速さの上限
-#define CURVE_SPD_LO 33.0f      // 【いじってよい】きついカーブ(R450 など)の速さの上限。安全版はこの S 字を 27〜31 で通って完走している。
+#define CURVE_SPD_HI 43.0f      // 【いじってよい】ゆるめのカーブの速さの上限
+#define CURVE_SPD_LO 35.0f      // 【いじってよい】きついカーブ(R450 など)の速さの上限。安全版はこの S 字を 27〜31 で通って完走している。
                                 //   23 秒台をねらって HI 41 → 43、LO 33 → 35(data0348 のカーブのずれの最大は 41〜64。戻すなら 41 / 33)
                                 //   きついカーブで落ちるなら 1 ずつ下げる(30、29)。HI・LO とも SPD_TARGET_ENC より大きいと効かない
                                 //   カーブを速くするため HI 37 → 39、LO 31 → 32 に上げた(data0333〜0338 のカーブのずれの最大は 39〜64 で、端の 75 まで余裕があった)
@@ -256,9 +225,7 @@
 #define LANE_LOCK_MS 1200
 #define LANE_LOCK_FROM 30         // 曲がった側でこの画素より外の線をつかむ
 #define LANE_LOCK_JUMP 50         // 1 フレームでこれより離れた線には乗り換えない
-#define CRANK_LOCK_GAIN 0.22f     // クランクのあと、つかんだ線の位置で舵を決めるゲイン。レーン用(LANE_LOCK_GAIN)を 0.18 にしたらクランクの出口でも弱くなり、
-                                  // 右クランクのあと外へ流れた(data0371)ので、クランク用を分けて 0.22 のままにした
-#define LANE_LOCK_GAIN 0.18f      // つかんだ線の位置で舵を決めるゲイン
+#define LANE_LOCK_GAIN 0.22f      // つかんだ線の位置で舵を決めるゲイン
 // 右クランクの出口でも線をつかんで追う。曲がりすぎるとセンターラインが画面の左端へ逃げ、偏差は縁の線との中間を指して舵がほぼ 0 になり、レーンの間を走った(実車 data0132, 0135, 0147)
 // レーンの旋回中、遠くの行で新しい線が曲がった側の端から入ってきたら、そこで旋回をやめる(線を早く見つけて曲がりすぎを防ぐ)
 // 近くの行(60)では旋回が終わってから 0.1 秒後にしか見えず、そのあいだに曲がりすぎて線が画面を横切った(実車 data0178, 0180, 0181)
@@ -267,9 +234,7 @@
 // レーン後に線を追う舵に、線の動き(1 フレーム)で早めに戻す項を足す。位置のゲイン 0.22 は変えない
 // (以前は位置のゲインまで 0.16 に下げて戻す力が足りず落ちた: data0173, 0174)
 // 位置だけだと線が画面を横切り切るまで反対へ切らず、端に張り付いてから逆へ大きく振れた(実車 data0187: +72 → -65 → +73)
-#define LANE_LOCK_D 0.9f          // 1 フレームの線の動きに掛けるゲイン(レーン後)
-                                  // 右レーンのあと、右端(+77)に入ってきた線へ切ると、線が 4 コマで真ん中を通り越して -16 で切り返し、ずれ 72 まで振られた
-                                  // (data0369、0342 も同じ)。寄せるゲイン 0.22 → 0.18、線の動きに掛ける揺れ止め 0.6 → 0.9 にした
+#define LANE_LOCK_D 0.6f          // 1 フレームの線の動きに掛けるゲイン(レーン後)
 #define LANE_LOCK_D_MAX 30        // 線の動きの上限(乗り換えたときの跳びを抑える)
 #define LANE_LOCK_HANDLE_LIM 16   // レーン後に線を追うときの舵の上限。20 では右レーンのあと、画面の右端(+69)に入ってきた線へ舵 18 で切り、
                                   // 線が 80ms で真ん中を通り越して -20 で切り返し、ずれ 76〜79(画面の端)まで振られた(data0342)ので 16 にした
@@ -292,13 +257,12 @@
 // 同じカーブでも曲がり切れたり外れたりした(実車 data0199, 0200, 0208)。直線(偏差が小さい)では上限 92 のまま速く走る
 // 上限 = CURVE_TOP - CURVE_K × |偏差|。偏差が増えたらすぐ下げ、減ったら CURVE_RELEASE ずつゆっくり戻す
 #define CURVE_TOP 99.0f
-#define CURVE_K 0.05f             // 0.4 では 1 周 2 秒遅くなり、正確さも変わらなかった(data0209)。極端に曲がったときだけ下げる。
+#define CURVE_K 0.03f             // 0.4 では 1 周 2 秒遅くなり、正確さも変わらなかった(data0209)。極端に曲がったときだけ下げる。
                                   // data0346 はカーブの 57% でこの出力の上限に張り付き、エンコーダのカーブの上限(41/33)に届いたのは 11% だけだったので、
                                   // 0.15 → 0.10、下限 82 → 88 にした(速すぎるときはエンコーダのカーブの上限で止める)
                                   // data0347 でもカーブの 61% でこの上限に張り付いた(出力 89)ので、0.10 → 0.05、下限 88 → 92 にした
                                   // data0348(約 24.3 秒)でもカーブの 47% で張り付いたので、0.05 → 0.03、下限 92 → 96 にした
-                                  // 0.03 / 96 にしたら右クランク後の S 字に速さ 36〜38 で入って落ちた(data0354)ので、24.3 秒の版(lv4t)の 0.05 / 92 に戻した
-#define CURVE_MIN 92.0f
+#define CURVE_MIN 96.0f
 #define CURVE_RELEASE 0.03f       // 1ms に戻す出力(%)
 // 通常トレース中もセンターラインを 1 本追い続け、線が 2 本映って真ん中に線がない(センターラインと縁の間に入り込んだ)ときは、
 // 追っている線に向けて舵を切る。偏差は 2 本の真ん中を指して舵が 0 になり、ずれたまま走ってクロスやハーフを読み違えた
@@ -346,8 +310,6 @@
 #define CRANK_END_X 40            // ここまで来たら回すのをやめる位置
 #define CRANK_END_FROM_MS 250     // 回し始めてからこの時間(ms)より前は見ない
 #define CRANK_END_MIN_LEFT_MS 370 // 左クランクはこれより早くやめない。速く入ると 334ms でやめて曲がり足りず外へ落ちた(data0207)
-                                  // 400 にしたら、センターラインが真ん中を通り過ぎても回り続けて内側へ落ちた(data0368: 終わりの線 +19、出口のずれ -41)ので 370 に戻した
-                                  // 正転だけで曲げると左クランクの回りが足りず出口のずれ +34〜+50(data0367)だったので 370 → 400
 #define CRANK_END_MIN_MS 330      // これより早くはやめない(ms)
 #define CRANK_END_OUTER 30        // 左クランクの出口で、右側(外側)にもこの位置より外に線が映っていれば、向きがそろったとみなす
 #define CRANK_END_ONE_LINE_LEFT_MS 420 // 線が 1 本しか映らないときは、この時間まで回す
@@ -392,8 +354,6 @@
 #define HALF_WEAK_N8_MIN 80  // そのとき 8 行の数もこれ以上
 #define HALF_WEAK_LIT 27     // 光った側の下限(はっきり光っている)
 #define HALF_WEAK_DARK 3     // 反対側の上限(ほぼ真っ暗)
-#define HALF_WEAK_LIT2 18    // 光った側がこれ以上(27 未満)でも、中心線基準の反対側が HALF_WEAK_C_DARK2 以下ならハーフ
-#define HALF_WEAK_C_DARK2 10
 // 52 で手前の行の左右がどちらもこれ以上、かつ検出の行の画素数が下の値以上なら、クロスとして扱う
 // (実車 data0123: 左クランクのクロスが 右だけ映って右ハーフ扱いになった。本物のハーフでは検出の行の画素数は 40 台)
 #define CROSS_NEAR_P52_MIN 26
@@ -471,8 +431,7 @@
 // クランクの手前(クロスを読んでから曲げ始めるまで)は、エンコーダを見て、決まった速さになるよう少しブレーキをかける。
 // 速さがそろえば、曲げ始めのタイミングは同じでよく、ほかの場所を速くしてもクランクは変わらない。
 // 上限を +3 したら曲げ始めの速さが 24〜26 → 29〜30 に上がり、曲がり始めが奥になって外へ落ちた(data0236, 0237)
-#define CRANK_DETECT_ROW 22 // クランクを探す行(小さいほど遠く、早く曲げ始める)。22 でも左右のクランクで少し外の白線へ寄った(動画 274)
-                    // 正転だけで曲げるようにしたら、右クランクの曲げ始めが少し早く、左クランクは内側へ落ちそうだった(動画 370)ので 21 → 22(少し遅く曲げ始める)
+#define CRANK_DETECT_ROW 21 // クランクを探す行(小さいほど遠く、早く曲げ始める)。22 でも左右のクランクで少し外の白線へ寄った(動画 274)
 #define CRANK_APPROACH_K 7       // 目標より 1 速いごとに出力をこれだけ下げる
 #define CRANK_APPROACH_MIN -40    // 下げる下限(マイナスは逆転のブレーキ)
 // レーンチェンジの手前(ハーフを読んでから曲げ始めるまで)も、決まった速さにそろえる。旋回は決まった時間(右 133ms・左 150ms)なので、
@@ -490,6 +449,11 @@
 // 右クランク後の S 字はずれ 70 以上のまま速さ 33〜36 で入って外へ出た(data0294〜0297)
 #define ENC_VALID_MIN 4          // エンコーダがこれ未満を読んだら数え損ねとみなす
 #define ENC_HOLD_MS 500          // 数え損ねのとき、直前の値を使い続ける最長の時間(ms。これより長く 0 なら本当に止まったとみる)
+// エンコーダの値に掛ける倍率。エンコーダの輪ゴムを新しくしたら多めに数えるようになった(同じ区間で 15,100 カウント)。
+// この版で 24.17 秒を出したとき(data0351、前の輪ゴム)は 12,700、24.3 秒の data0348 は 14,100 だった。
+// その間の 13,300 くらいの数え方にそろえるため 13,300 ÷ 15,100 = 0.88。小さくすると速く(0.84 で data0351 と同じ)、大きくすると遅くなる。
+// 輪ゴムを替えたら、同じ区間のカウント数を測って合わせ直す
+#define ENC_SCALE 0.88f
 
 //------------------------------------------------------------------//
 // Constructor
@@ -559,7 +523,6 @@ unsigned long convertBCD_CharToLong(unsigned char hex);
 //------------------------------------------------------------------//
 void easyCreateDeviation(int rowNum);
 void createLineFlag(int rowNum); // ラインを検出する行数); // ラインフラグを生成する関数　　    switch (counter++)内で画像更新につき一回ごと実行
-void measureHLineRow(void);      // クロス・ハーフの線が画面のどの行にあるかを測る(カメラで速さを測るため。ログだけ)
 void createDeviation(void);
 void edgeTracerArrey(void);
 
@@ -635,10 +598,6 @@ volatile bool thInit = false, thHold = false;
 volatile float trackMax = 255, trackLo = 120;
 volatile int thHoldCnt = 0;
 volatile int logThreshold = 0;
-volatile int hlineRow = -1; // クロス・ハーフの線(横線)の上の端の行(0 が一番遠く)。映っていなければ -1
-volatile float encScale = ENC_CAM_INIT;   // エンコーダの値に掛ける倍率(カメラで測った数え方のずれの補正)
-volatile float encCamS = ENC_CAM_REF / ENC_CAM_INIT;    // 横線が 20 行目から 60 行目まで流れる時間 × エンコーダの値 の平均(0 はまだ測っていない)
-volatile unsigned int msClock = 0; // 1ms ごとに増える時計
 volatile int logLineRef = 0, logLeftCountC = 0, logRightCountC = 0, logBrightTotal8 = 0; // 新しい数え方(ログだけ)
 volatile int lineRefX = 0; // ハーフを数える行で追っている中心線の位置
 volatile int logLeftCount = 0, logRightCount = 0, logBrightTotal = 0; // ログ専用(検出に使った左右の明るい画素数、行全体の明るい画素数)
@@ -1437,14 +1396,9 @@ void traceCheckMarks(void)
         // data0260〜0340 で、この条件に当てはまったのは data0340 の読み損ねた 1 コマだけ
         if (!lineflag_cross && !lineflag_left && !lineflag_right && logBrightTotal >= HALF_WEAK_N_MIN && logBrightTotal8 >= HALF_WEAK_N8_MIN)
         {
-            // 画面の中央基準の光った数が少なめ(HALF_WEAK_LIT2 以上)でも、中心線基準の反対側がもっと暗ければ(HALF_WEAK_C_DARK2 以下)ハーフにする。
-            // data0352 はスタート直後の左ハーフが 1 コマだけ映り(左 21・右 0・中心線基準 左 29 右 8・8 行 89)、左 27 に届かず読み損ねた。
-            // data0260〜0352 で、これで新しく当てはまるのは本物のハーフ 2 コマだけ(data0338 の右クランク後、data0352 のスタート)
-            if (logRightCount <= HALF_WEAK_DARK && logLeftCountC >= HALF_C_LIT_MIN &&
-                ((logLeftCount >= HALF_WEAK_LIT && logRightCountC <= HALF_C_DARK_MAX) || (logLeftCount >= HALF_WEAK_LIT2 && logRightCountC <= HALF_WEAK_C_DARK2)))
+            if (logLeftCount >= HALF_WEAK_LIT && logRightCount <= HALF_WEAK_DARK && logLeftCountC >= HALF_C_LIT_MIN && logRightCountC <= HALF_C_DARK_MAX)
                 lineflag_left = true;
-            else if (logLeftCount <= HALF_WEAK_DARK && logRightCountC >= HALF_C_LIT_MIN &&
-                     ((logRightCount >= HALF_WEAK_LIT && logLeftCountC <= HALF_C_DARK_MAX) || (logRightCount >= HALF_WEAK_LIT2 && logLeftCountC <= HALF_WEAK_C_DARK2)))
+            else if (logRightCount >= HALF_WEAK_LIT && logLeftCount <= HALF_WEAK_DARK && logRightCountC >= HALF_C_LIT_MIN && logLeftCountC <= HALF_C_DARK_MAX)
                 lineflag_right = true;
         }
         // 8 行で数えた行全体がクロスと同じくらい多ければ、片側だけ光って見えてもクロスにする。
@@ -1511,10 +1465,10 @@ void traceSpeed(void)
         float encRaw = (float)encoder.getCnt();
         static float encGood = 0.0f;
         static int encBadMs = 0;
-        float encNow = encRaw;
+        float encNow = encRaw * ENC_SCALE; // 新しい輪ゴムの数え方を、24 秒台で走ったときの数え方にそろえる
         if (encRaw >= ENC_VALID_MIN)
         {
-            encGood = encRaw;
+            encGood = encRaw * ENC_SCALE;
             encBadMs = 0;
         }
         else if (encBadMs < ENC_HOLD_MS)
@@ -1522,7 +1476,6 @@ void traceSpeed(void)
             encBadMs++;
             encNow = encGood;
         }
-        encNow *= encScale; // カメラで測った数え方のずれを直す(measureHLineRow)
         spdFast += (encNow - spdFast) * SPD_FAST_ALPHA;
         if (abs(msd_handle) <= SPD_REF_HANDLE_MAX && encNow >= SPD_REF_MIN_ENC)
         {
@@ -1674,7 +1627,7 @@ void traceSpeed(void)
                     motorSpeed = upLimit;
             }
         }
-        logSpdAdj = (int)(encScale * 1000.0f); // ログの 174 列目: エンコーダの補正の倍率 × 1000(1000 なら補正なし)
+        logSpdAdj = motorSpeed - motorAcsel;
         logSpdFast = (int)(spdFast * 10);
         logSpdRef = (int)(spdRef * 10);
     }
@@ -1700,7 +1653,7 @@ int traceSteer(void)
     }
     if ((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < crankLockMs)) && laneLocked)
     {
-        myHandleVal = (int)(-laneLockX * CRANK_LOCK_GAIN); // クランクのあと(レーンのあとは下で上書き)
+        myHandleVal = (int)(-laneLockX * LANE_LOCK_GAIN);
         if (zoneKind == 2 || zoneKind == 4)
         {
             myHandleVal = (int)(-(laneLockX * LANE_LOCK_GAIN + laneLockD * LANE_LOCK_D));
@@ -1746,7 +1699,6 @@ void intTimer(void)
     int myHandleVal;
 
     cnt1++;
-    msClock++;
     cnt_msdwritetime++;
     cnt_printf++;
     cnt_msd++;
@@ -1813,7 +1765,6 @@ void intTimer(void)
             createLineFlag(CRANK_DETECT_ROW);
         else createLineFlag(24); // ラインを検出する行数)
                             // }
-        measureHLineRow(); // クロス・ハーフの線が画面のどの行にあるかを測る(ログだけ。走りには使っていない)
         createHandleVal();
 
         break;
@@ -1830,7 +1781,7 @@ void intTimer(void)
             // ログ（RAM）記録
             log_data[log_no].cnt_msdwritetime = cnt_msdwritetime;
             log_data[log_no].pattern = pattern;
-            log_data[log_no].convertBCD = hlineRow; // 3 列目: クロス・ハーフの線の上の端の行(なければ -1)。カメラで速さを測るため
+            log_data[log_no].convertBCD = deviationDifference;
             log_data[log_no].handle = msd_handle;
             log_data[log_no].hennsa = allDeviation[60]; // 偏差を検出するプログラムを作ったら追加
             log_data[log_no].encoder = encoder.getCnt();
@@ -2047,7 +1998,7 @@ void intTimer(void)
         // 速ければ、速いぶんだけ出力を下げる(下げすぎたら逆転してブレーキ)。電池が元気でも冷たくても、同じ速さでクランクに入れる。
         // 前の版は決まった出力(motor(60, 60) など)だったので、電池の強さで曲がり始めの速さが変わり、外へふくらむ回があった
         {
-            int mp = crankApproachMotor(60, CRANK_APPROACH_USE);
+            int mp = crankApproachMotor(60, CRANK_APPROACH_ENC);
             motor(mp, mp);
         }
         myHandleVal = allDeviation[20] * 0.2;
@@ -2082,11 +2033,8 @@ void intTimer(void)
             led_m(100, 1, 1, 0);
             handle(25);
         
-            crankLeftMs = ((zoneKind == 3) ? (CRANK_LEFT_MS + CRANK_LEFT_START_EXTRA_MS) : CRANK_LEFT_MS) + (CRANK_FWD_ONLY ? CRANK_FWD_EXTRA_MS : 0);
-            if (CRANK_FWD_ONLY)
-                motor(CRANK_FWD_INNER, 100); // 正転だけで曲げる(内側のモーターも正転)
-            else
-                motor(-100, 100);
+            crankLeftMs = (zoneKind == 3) ? (CRANK_LEFT_MS + CRANK_LEFT_START_EXTRA_MS) : CRANK_LEFT_MS;
+            motor(-100, 100);
             crankNewSeen = false;
             crankTrackValid = false;
             crankEndReady = false;
@@ -2101,12 +2049,9 @@ void intTimer(void)
             // 右クランクと判断
             cnt1 = 0;
             led_m(100, 0, 1, 1);
-            crankRightMs = ((cnt1 < CRANK_FAST_P23_MS) ? CRANK_RIGHT_FAST_MS : CRANK_RIGHT_MS) + (CRANK_FWD_ONLY ? CRANK_FWD_EXTRA_MS : 0);
+            crankRightMs = (cnt1 < CRANK_FAST_P23_MS) ? CRANK_RIGHT_FAST_MS : CRANK_RIGHT_MS;
             handle(-23);
-            if (CRANK_FWD_ONLY)
-                motor(100, CRANK_FWD_INNER_RIGHT); // 正転だけで曲げる(右クランクの内側=右モーター)
-            else
-                motor(100, -90);
+            motor(100, -90);
             crankNewSeen = false;
             crankTrackValid = false;
             crankEndReady = false;
@@ -2115,13 +2060,13 @@ void intTimer(void)
             encoder.clear();
             break;
         }
-        else if (encoder.getTotalCount() >= 700 || cnt1 >= CRANK_SEARCH_MAX_MS)
+        else if (encoder.getTotalCount() * ENC_SCALE >= 700 || cnt1 >= CRANK_SEARCH_MAX_MS) // 探す距離の上限も、前の輪ゴムの数え方で 700
         {
             pattern = 11;
         }
         // クランクを探しているあいだも、速さを CRANK_APPROACH_ENC にそろえる(ふだんの出力は 45。速ければ下げる。case 22 と同じ)
         {
-            int mp = crankApproachMotor(45, CRANK_APPROACH_USE);
+            int mp = crankApproachMotor(45, CRANK_APPROACH_ENC);
             motor(mp, mp);
         }
         myHandleVal = allDeviation[20] * 0.2;
@@ -2136,7 +2081,7 @@ void intTimer(void)
         // 新しい線(センターライン)が入ってきたのに、まだ真ん中寄り(-40)まで来ていないときも、2 本見えていても最大 CRANK_LEFT_MORE_MS 回し続ける。
         // 2 本見えたら延長しない決まりだったので、センターラインが左端 -73 に入ってきたばかりの 467ms で回すのをやめ、回り足りずに外へ落ちかけた(data0334)。
         // data0279〜0334 の 70 回の左クランクで、この延長が働くのは 9 回(どれも出口でセンターラインが -47〜-74 に残っていた回)
-        if ((cnt1 >= (CRANK_FWD_ONLY ? CRANK_FWD_END_MIN_LEFT_MS : CRANK_END_MIN_LEFT_MS) && crankEndReady) || cnt1 >= crankLeftMs + CRANK_END_EXTEND_MS + ((!crankBothSeen || (crankNewSeen && !crankEndReady)) ? CRANK_LEFT_MORE_MS : 0))
+        if ((cnt1 >= CRANK_END_MIN_LEFT_MS && crankEndReady) || cnt1 >= crankLeftMs + CRANK_END_EXTEND_MS + ((!crankBothSeen || (crankNewSeen && !crankEndReady)) ? CRANK_LEFT_MORE_MS : 0))
         {
             //while(1) motor(0, 0);
             encoder.clear();
@@ -2424,7 +2369,7 @@ int crankApproachMotor(int base, int target)
         encGoodA = e;
     else
         e = encGoodA;
-    e = (int)(e * encScale + 0.5f); // カメラで測った数え方のずれを直す
+    e = (int)(e * ENC_SCALE + 0.5f); // 新しい輪ゴムの数え方を、24 秒台で走ったときの数え方にそろえる
     int m = base;
     if (e > target)
         m = base - (e - target) * CRANK_APPROACH_K;
@@ -2781,108 +2726,6 @@ unsigned char shikiichi_henkan(int gyou, int s, int sa)
 char getImage(int ix, int iy)
 {
     return ImageData_B[ix + 160U * iy];
-}
-
-// クロス・ハーフの線(横線)が画面のどの行にあるかを測る(ログの 3 列目に入れる。走りには使っていない)。
-// エンコーダは車輪の滑りで、同じ区間でも回によって 1〜2 割ちがう数を数える(data0351: 12,700、data0356: 15,100)。
-// 横線が画面を流れる速さ(1 コマで何行動くか)は本当の速さで決まるので、エンコーダと比べれば数え方のずれが分かる。
-// 中心線より外の左右の窓(x 10〜49 と 110〜149)を 2 画素・2 行おきに見て、片側の 3/4 以上が光った行が 2 回続いた一番上の行を返す。
-// 縁の線や中心線は細いので、窓の 3/4 は光らない
-void measureHLineRow(void)
-{
-    static int prevRow = -1;
-    static unsigned int prevT = 0;
-    static bool tracking = false;
-    static float tA = 0.0f;
-    static int sumE = 0;
-    static int nE = 0;
-    if (!(pattern == 11 || (pattern >= 21 && pattern <= 23) || (pattern >= 51 && pattern <= 53)) || logThreshold <= 0)
-    {
-        hlineRow = -1;
-        prevRow = -1;
-        tracking = false;
-        return;
-    }
-    int th = logThreshold;
-    int run = 0;
-    int found = -1;
-    for (int y = 4; y < IMAGE_HEIGHT - 4; y += 2)
-    {
-        int cl = 0;
-        int cr = 0;
-        for (int x = 10; x < 50; x += 2)
-        {
-            if ((unsigned char)getImage(x, y) > th)
-                cl++;
-            if ((unsigned char)getImage(x + 100, y) > th)
-                cr++;
-        }
-        if (cl >= 15 || cr >= 15)
-        {
-            run++;
-            if (run >= 2)
-            {
-                found = y - 2;
-                break;
-            }
-        }
-        else
-        {
-            run = 0;
-        }
-    }
-    hlineRow = found;
-
-    // 横線が ENC_CAM_ROW_A 行目から ENC_CAM_ROW_B 行目まで流れる時間 T(ms)と、そのあいだのエンコーダの平均 E を測る。
-    // E × T は本当の速さに関係なく、エンコーダの数え方だけで決まる(data0357 の 6 回で 2210〜2426、ばらつき ±4%)。
-    // その平均 encCamS が ENC_CAM_REF になるように、エンコーダの値に掛ける倍率 encScale を決める
-    unsigned int now = msClock;
-    int e = encoder.getCnt();
-    if (found < 0 || prevRow < 0 || found < prevRow - 2)
-    {
-        tracking = false; // 線が消えた・上に戻った(別の線や縁)ときはやり直し
-    }
-    else
-    {
-        if (!tracking && prevRow < ENC_CAM_ROW_A && found >= ENC_CAM_ROW_A && found > prevRow)
-        {
-            tA = prevT + (float)(now - prevT) * (ENC_CAM_ROW_A - prevRow) / (float)(found - prevRow);
-            tracking = true;
-            sumE = 0;
-            nE = 0;
-        }
-        if (tracking)
-        {
-            if (e >= ENC_VALID_MIN)
-            {
-                sumE += e;
-                nE++;
-            }
-            if (prevRow < ENC_CAM_ROW_B && found >= ENC_CAM_ROW_B && found > prevRow)
-            {
-                float tB = prevT + (float)(now - prevT) * (ENC_CAM_ROW_B - prevRow) / (float)(found - prevRow);
-                float T = tB - tA;
-                tracking = false;
-                if (nE >= 2 && T >= ENC_CAM_T_MIN && T <= ENC_CAM_T_MAX)
-                {
-                    float E = (float)sumE / nE;
-                    if (E >= ENC_CAM_E_MIN)
-                    {
-                        float S = E * T;
-                        encCamS = (encCamS <= 0.0f) ? S : encCamS + (S - encCamS) * ENC_CAM_ALPHA;
-                        float k = ENC_CAM_REF / encCamS;
-                        if (k < ENC_CAM_K_MIN)
-                            k = ENC_CAM_K_MIN;
-                        if (k > ENC_CAM_K_MAX)
-                            k = ENC_CAM_K_MAX;
-                        encScale = ENC_CAM_ON ? k : ENC_CAM_INIT;
-                    }
-                }
-            }
-        }
-    }
-    prevRow = found;
-    prevT = now;
 }
 
 ///********************************************************************
