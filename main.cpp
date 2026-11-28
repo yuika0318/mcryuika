@@ -521,6 +521,7 @@ unsigned long convertBCD_CharToLong(unsigned char hex);
 //------------------------------------------------------------------//
 void easyCreateDeviation(int rowNum);
 void createLineFlag(int rowNum); // ラインを検出する行数); // ラインフラグを生成する関数　　    switch (counter++)内で画像更新につき一回ごと実行
+void measureHLineRow(void);      // クロス・ハーフの線が画面のどの行にあるかを測る(カメラで速さを測るため。ログだけ)
 void createDeviation(void);
 void edgeTracerArrey(void);
 
@@ -596,6 +597,7 @@ volatile bool thInit = false, thHold = false;
 volatile float trackMax = 255, trackLo = 120;
 volatile int thHoldCnt = 0;
 volatile int logThreshold = 0;
+volatile int hlineRow = -1; // クロス・ハーフの線(横線)の上の端の行(0 が一番遠く)。映っていなければ -1
 volatile int logLineRef = 0, logLeftCountC = 0, logRightCountC = 0, logBrightTotal8 = 0; // 新しい数え方(ログだけ)
 volatile int lineRefX = 0; // ハーフを数える行で追っている中心線の位置
 volatile int logLeftCount = 0, logRightCount = 0, logBrightTotal = 0; // ログ専用(検出に使った左右の明るい画素数、行全体の明るい画素数)
@@ -1768,6 +1770,7 @@ void intTimer(void)
             createLineFlag(CRANK_DETECT_ROW);
         else createLineFlag(24); // ラインを検出する行数)
                             // }
+        measureHLineRow(); // クロス・ハーフの線が画面のどの行にあるかを測る(ログだけ。走りには使っていない)
         createHandleVal();
 
         break;
@@ -1784,7 +1787,7 @@ void intTimer(void)
             // ログ（RAM）記録
             log_data[log_no].cnt_msdwritetime = cnt_msdwritetime;
             log_data[log_no].pattern = pattern;
-            log_data[log_no].convertBCD = deviationDifference;
+            log_data[log_no].convertBCD = hlineRow; // 3 列目: クロス・ハーフの線の上の端の行(なければ -1)。カメラで速さを測るため
             log_data[log_no].handle = msd_handle;
             log_data[log_no].hennsa = allDeviation[60]; // 偏差を検出するプログラムを作ったら追加
             log_data[log_no].encoder = encoder.getCnt();
@@ -2728,6 +2731,49 @@ unsigned char shikiichi_henkan(int gyou, int s, int sa)
 char getImage(int ix, int iy)
 {
     return ImageData_B[ix + 160U * iy];
+}
+
+// クロス・ハーフの線(横線)が画面のどの行にあるかを測る(ログの 3 列目に入れる。走りには使っていない)。
+// エンコーダは車輪の滑りで、同じ区間でも回によって 1〜2 割ちがう数を数える(data0351: 12,700、data0356: 15,100)。
+// 横線が画面を流れる速さ(1 コマで何行動くか)は本当の速さで決まるので、エンコーダと比べれば数え方のずれが分かる。
+// 中心線より外の左右の窓(x 10〜49 と 110〜149)を 2 画素・2 行おきに見て、片側の 3/4 以上が光った行が 2 回続いた一番上の行を返す。
+// 縁の線や中心線は細いので、窓の 3/4 は光らない
+void measureHLineRow(void)
+{
+    if (!(pattern == 11 || (pattern >= 21 && pattern <= 23) || (pattern >= 51 && pattern <= 53)) || logThreshold <= 0)
+    {
+        hlineRow = -1;
+        return;
+    }
+    int th = logThreshold;
+    int run = 0;
+    int found = -1;
+    for (int y = 4; y < IMAGE_HEIGHT - 4; y += 2)
+    {
+        int cl = 0;
+        int cr = 0;
+        for (int x = 10; x < 50; x += 2)
+        {
+            if ((unsigned char)getImage(x, y) > th)
+                cl++;
+            if ((unsigned char)getImage(x + 100, y) > th)
+                cr++;
+        }
+        if (cl >= 15 || cr >= 15)
+        {
+            run++;
+            if (run >= 2)
+            {
+                found = y - 2;
+                break;
+            }
+        }
+        else
+        {
+            run = 0;
+        }
+    }
+    hlineRow = found;
 }
 
 ///********************************************************************
