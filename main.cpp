@@ -99,6 +99,8 @@
                                 //   左クランクの内側(左モーター)。0 では内側へ落ちそうだった(動画 370)ので 5
                                 //   内側 15・入る速さ 22 では右クランクで回り足りず(出口のずれ -76、data0366)、内側 0(逆転はしない)・入る速さ 19 にした
 #define CRANK_FWD_APPROACH_ENC 19 // 【いじってよい】正転で曲げるときのクランクに入る速さ。正転は小さく回れないので、逆転(27)より遅く入る。外へ出るなら 1 ずつ下げる
+#define CRANK_FWD_END_MIN_LEFT_MS 320 // 【いじってよい】正転で曲げるとき、左クランクをこれより早くやめない(ms)。370 では線が -15 まで来ても回り続け、
+                                //   回りすぎて内側へ落ちかけた(data0371: 317ms で線 -38、ちょうどいい)。まだ内側なら 300、外へ出るなら 350
 #define CRANK_FWD_EXTRA_MS 150  // 【基本いじらない】正転は回るのが遅いので、回す時間の上限をこれだけ延ばす(回し終わりはふだんどおりカメラで決める)
 #define CRANK_APPROACH_USE (CRANK_FWD_ONLY ? CRANK_FWD_APPROACH_ENC : CRANK_APPROACH_ENC)
 #define LANE_APPROACH_ENC 20    // 【いじってよい】レーンチェンジで曲がり始めるときの速さ。ハーフを読んだら、この速さまでブレーキ(case 52・53)。
@@ -254,6 +256,8 @@
 #define LANE_LOCK_MS 1200
 #define LANE_LOCK_FROM 30         // 曲がった側でこの画素より外の線をつかむ
 #define LANE_LOCK_JUMP 50         // 1 フレームでこれより離れた線には乗り換えない
+#define CRANK_LOCK_GAIN 0.22f     // クランクのあと、つかんだ線の位置で舵を決めるゲイン。レーン用(LANE_LOCK_GAIN)を 0.18 にしたらクランクの出口でも弱くなり、
+                                  // 右クランクのあと外へ流れた(data0371)ので、クランク用を分けて 0.22 のままにした
 #define LANE_LOCK_GAIN 0.18f      // つかんだ線の位置で舵を決めるゲイン
 // 右クランクの出口でも線をつかんで追う。曲がりすぎるとセンターラインが画面の左端へ逃げ、偏差は縁の線との中間を指して舵がほぼ 0 になり、レーンの間を走った(実車 data0132, 0135, 0147)
 // レーンの旋回中、遠くの行で新しい線が曲がった側の端から入ってきたら、そこで旋回をやめる(線を早く見つけて曲がりすぎを防ぐ)
@@ -1696,7 +1700,7 @@ int traceSteer(void)
     }
     if ((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < crankLockMs)) && laneLocked)
     {
-        myHandleVal = (int)(-laneLockX * LANE_LOCK_GAIN);
+        myHandleVal = (int)(-laneLockX * CRANK_LOCK_GAIN); // クランクのあと(レーンのあとは下で上書き)
         if (zoneKind == 2 || zoneKind == 4)
         {
             myHandleVal = (int)(-(laneLockX * LANE_LOCK_GAIN + laneLockD * LANE_LOCK_D));
@@ -2132,7 +2136,7 @@ void intTimer(void)
         // 新しい線(センターライン)が入ってきたのに、まだ真ん中寄り(-40)まで来ていないときも、2 本見えていても最大 CRANK_LEFT_MORE_MS 回し続ける。
         // 2 本見えたら延長しない決まりだったので、センターラインが左端 -73 に入ってきたばかりの 467ms で回すのをやめ、回り足りずに外へ落ちかけた(data0334)。
         // data0279〜0334 の 70 回の左クランクで、この延長が働くのは 9 回(どれも出口でセンターラインが -47〜-74 に残っていた回)
-        if ((cnt1 >= CRANK_END_MIN_LEFT_MS && crankEndReady) || cnt1 >= crankLeftMs + CRANK_END_EXTEND_MS + ((!crankBothSeen || (crankNewSeen && !crankEndReady)) ? CRANK_LEFT_MORE_MS : 0))
+        if ((cnt1 >= (CRANK_FWD_ONLY ? CRANK_FWD_END_MIN_LEFT_MS : CRANK_END_MIN_LEFT_MS) && crankEndReady) || cnt1 >= crankLeftMs + CRANK_END_EXTEND_MS + ((!crankBothSeen || (crankNewSeen && !crankEndReady)) ? CRANK_LEFT_MORE_MS : 0))
         {
             //while(1) motor(0, 0);
             encoder.clear();
