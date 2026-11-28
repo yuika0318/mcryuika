@@ -182,6 +182,8 @@
 #define HALF_TO_CROSS_MS 36       // ハーフを読んでからこの時間(ms)以内に反対側が光ったらクロスに直す
 #define HALF_SOFT_MS 60         // ハーフを読んでからこの時間(ms)は、ブレーキを HALF_SOFT_MOTOR までにする(クロスの読み直しを待つ間)
 #define HALF_SOFT_MOTOR 0       // そのあいだの出力の下限(%)。0 = 逆転しない
+#define FRAME_BAD_AVG 45        // 白く飛んだコマとみなす: 行の平均が地面の明るさよりこれ以上明るく、
+#define FRAME_BAD_MAX 245       // 一番明るいところがこれ未満(線が白く光っていない)
 #define HALF_TO_CROSS_N_MIN 95
 #define HALF_TO_CROSS_OPP_MIN 26
 // レーンチェンジ(53〜55)で検出の行・中心線の行・偏差の行を手前に下げる行数
@@ -604,6 +606,7 @@ volatile bool thInit = false, thHold = false;
 volatile float trackMax = 255, trackLo = 120;
 volatile int thHoldCnt = 0;
 volatile int logThreshold = 0;
+volatile bool frameBad = false; // カメラの映像が白く飛んだコマ(クランクの判定に使わない)
 volatile int logLineRef = 0, logLeftCountC = 0, logRightCountC = 0, logBrightTotal8 = 0; // 新しい数え方(ログだけ)
 volatile int lineRefX = 0; // ハーフを数える行で追っている中心線の位置
 volatile int logLeftCount = 0, logRightCount = 0, logBrightTotal = 0; // ログ専用(検出に使った左右の明るい画素数、行全体の明るい画素数)
@@ -2930,6 +2933,15 @@ void createLineFlag(int rowNum)
        brightnessThreshold = (int)thr;
    }
    logThreshold = brightnessThreshold;
+    // 白く飛んだコマ: 行の平均が地面より FRAME_BAD_AVG 以上明るいのに、一番明るいところが FRAME_BAD_MAX に届かない(線が白く光っていない)。
+    // 右クランクの手前の白いクロスを通ると、カメラの明るさの自動調整が振れて、0.3 秒くらい画面全体が灰色になり、線と地面の差がなくなった
+    // (data0373, 0374, 0378, 0379)。完走した回(0303, 0307, 0348, 0375, 0377)では 0〜0.2% のコマしか当てはまらない
+    {
+        int rowSum = 0;
+        for (int x = 0; x < IMAGE_WIDTH; x++)
+            rowSum += imageData[x];
+        frameBad = (pattern > 4) && ((float)rowSum / IMAGE_WIDTH > trackLo + FRAME_BAD_AVG) && (maxBrightness < FRAME_BAD_MAX);
+    }
     for (int y = rowNum; y < rowNum + 4; y++)
     {
         for (int x = 0; x < IMAGE_WIDTH; x++)
@@ -3066,7 +3078,7 @@ void createLineFlag(int rowNum)
         }
     }
     // クランク中は、曲がった側の端から入ってくる新しい線の位置を見て、回し終わりを決める
-    if ((pattern == 31 || pattern == 41) && cnt1 >= CRANK_END_FROM_MS)
+    if ((pattern == 31 || pattern == 41) && cnt1 >= CRANK_END_FROM_MS && !frameBad) // 白く飛んだコマは使わない
     {
         int minC = 999;
         int maxC = -999;
@@ -3346,6 +3358,16 @@ void createLineFlag(int rowNum)
     else
     {
         lineflag_cross = false;
+    }
+    // クロスのあと・クランクを探しているあいだ(22, 23)は、白く飛んだコマで線を見つけたことにしない(クランクの向きを読み違えないため)
+    if (frameBad && (pattern == 22 || pattern == 23))
+    {
+        lineflag_left = false;
+        lineflag_right = false;
+        lineflag_cross = false;
+        logLeftCount = 0;
+        logRightCount = 0;
+        logBrightTotal = 0;
     }
    
 
