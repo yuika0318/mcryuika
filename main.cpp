@@ -370,6 +370,9 @@
 #define HALF_WEAK_N_MIN 60   // 行全体が HALF_N_MIN に届かなくても、これ以上で下の条件がそろえばハーフ(速くて 1 コマしか映らなかったとき)
 #define HALF_WEAK_N8_MIN 80  // そのとき 8 行の数もこれ以上
 #define HALF_WEAK2_N8_MIN 85 // 8 行の数がこれ以上なら、光った側が HALF_LINE_MIN でもハーフ(data0392 の左ハーフ: 8 行 91)
+#define HALF8_N8_MIN 100     // 8 行の最大で数えたハーフ: 8 行の数がこれ以上(ふだんの直線は 35〜50、ハーフは 100〜110)
+#define HALF8_LIT 27         // 光った側(中心線の片側、8 行の最大)の下限。片側の幅は 29
+#define HALF8_DARK 15        // 反対側の上限(中心線の半分の幅が 6〜11 入る)
 #define HALF_WEAK_LIT 27     // 光った側の下限(はっきり光っている)
 #define HALF_WEAK_DARK 3     // 反対側の上限(ほぼ真っ暗)
 // 52 で手前の行の左右がどちらもこれ以上、かつ検出の行の画素数が下の値以上なら、クロスとして扱う
@@ -619,6 +622,7 @@ volatile float trackMax = 255, trackLo = 120;
 volatile int thHoldCnt = 0;
 volatile int logThreshold = 0;
 volatile bool frameBad = false; // カメラの映像が白く飛んだコマ(クランクの判定に使わない)
+volatile int logLeftCount8 = 0, logRightCount8 = 0; // 8 行の最大で数えた中心線の左右(ハーフの判定に使う)
 volatile int logLineRef = 0, logLeftCountC = 0, logRightCountC = 0, logBrightTotal8 = 0; // 新しい数え方(ログだけ)
 volatile int lineRefX = 0; // ハーフを数える行で追っている中心線の位置
 volatile int logLeftCount = 0, logRightCount = 0, logBrightTotal = 0; // ログ専用(検出に使った左右の明るい画素数、行全体の明るい画素数)
@@ -1433,6 +1437,15 @@ void traceCheckMarks(void)
             else if (logRightCount >= HALF_LINE_MIN && logLeftCount <= HALF_WEAK_DARK && logRightCountC >= HALF_C_LIT_MIN && logLeftCountC <= HALF_C_DARK_MAX)
                 lineflag_right = true;
         }
+        // 8 行の最大で中心線の左右を数えて、片側だけが埋まっていればハーフ。
+        // data0398: 右クランク後の左ハーフ(速さ 38)が 2 コマとも 4 行の帯に半分しかかからず(左 13 → 21・右 10 → 12)、8 行の数は 105・107 あったのに読めずに落ちた
+        if (!lineflag_cross && !lineflag_left && !lineflag_right && logBrightTotal >= HALF_WEAK_N_MIN && logBrightTotal8 >= HALF8_N8_MIN)
+        {
+            if (logLeftCount8 >= HALF8_LIT && logRightCount8 <= HALF8_DARK)
+                lineflag_left = true;
+            else if (logRightCount8 >= HALF8_LIT && logLeftCount8 <= HALF8_DARK)
+                lineflag_right = true;
+        }
         // 8 行で数えた行全体がクロスと同じくらい多ければ、片側だけ光って見えてもクロスにする。
         // data0255 は右クランク手前のクロスを右ハーフ(左 3・右 29、8 行で 156)と読み、レーンチェンジして落ちた
         if (!lineflag_cross && (lineflag_left || lineflag_right) && logBrightTotal8 >= CROSS_N8_MIN)
@@ -1856,7 +1869,7 @@ void intTimer(void)
             log_data[log_no].dev23 = deviationMedian23;
             log_data[log_no].zone = zoneKind;
             log_data[log_no].laneH = (pattern == 11) ? deviationMedianFar * 10 : (int)(laneTurnHandle * 10.0f);
-            log_data[log_no].lineRef = logLineRef;
+            log_data[log_no].lineRef = logLeftCount8 * 100 + logRightCount8; // 列の名前は lineRef のまま。左8×100+右8
             log_data[log_no].cntLc = logLeftCountC;
             log_data[log_no].cntRc = logRightCountC;
             log_data[log_no].brightN8 = logBrightTotal8;
@@ -3344,7 +3357,8 @@ void createLineFlag(int rowNum)
     }
     // 2. 8 行ぶんの最大で行全体を数える。車が斜めを向くと、横線のハーフは画面で斜めに映り、4 行の帯からはみ出す
     {
-        int n8 = 0;
+        int n8 = 0, l8 = 0, r8 = 0;
+        int ref = IMAGE_CENTER + lineRefX;
         for (int x = 0; x < IMAGE_WIDTH; x++)
         {
             int m = 0;
@@ -3355,9 +3369,18 @@ void createLineFlag(int rowNum)
                     m = v;
             }
             if (m > brightnessThreshold)
+            {
                 n8++;
+                // 中心線を基準にした左右(8 行の最大)。ハーフが 4 行の帯に半分しかかからなかったコマでも、8 行なら光った側が埋まる
+                if (x >= ref - crosslineWidth / 2 && x < ref)
+                    l8++;
+                else if (x >= ref && x < ref + crosslineWidth / 2)
+                    r8++;
+            }
         }
         logBrightTotal8 = n8;
+        logLeftCount8 = l8;
+        logRightCount8 = r8;
     }
     logLeftCount = leftCount; // ログ用
     logRightCount = rightCount;
