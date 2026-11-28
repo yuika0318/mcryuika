@@ -184,7 +184,10 @@
 // 左クランクのあとも、1.2〜1.3 秒後に偽のクロスを読んだ(実車 data0105, 0118)。本物のハーフは 2.0 秒以上あと
 #define LINE_DETECT_WAIT_LCRANK_MS 1500
 // 片側だけ映った線の「行全体の明るい画素数」がこれ未満なら、ハーフではないので無視する
-#define HALF_CURVE_DEV 41        // 直前 3 フレームのずれがこれ以上ならハーフを捨てる(本物は最大 39、S 字の偽物は 43 以上)
+#define HALF_CURVE_DEV 41        // 直前 HALF_CURVE_FRAMES フレームのずれがこれ以上ならハーフを捨てる
+#define HALF_CURVE_FRAMES 10     // 見るフレーム数(約 0.17 秒)。3 では、S 字の切り返しでずれが +60 → -31 と 0 を通ったところの偽ハーフ(data0397)を
+                                 // 捨てられなかった。10 にすると、レーンチェンジした本物のハーフは最大 36、S 字の偽物 8 件は 45 以上。
+                                 // 10 フレームで 41 以上になる本物は、クロスの最初のコマをハーフと読んだもの(data0280, 0386)だけで、次のコマでクロスとして読める
 #define HALF_N_MIN 85
 #define HALF_TO_CROSS_MS 36       // ハーフを読んでからこの時間(ms)以内に反対側が光ったらクロスに直す
 #define HALF_SOFT_MS 60         // ハーフを読んでからこの時間(ms)は、ブレーキを HALF_SOFT_MOTOR までにする(クロスの読み直しを待つ間)
@@ -640,7 +643,7 @@ volatile bool lineflag_right = false;
 volatile bool lineflag_cross = false;
 
 volatile signed int allDeviation[IMAGE_HEIGHT];
-volatile int devAbsPrev3 = 0;               // 直前 3 フレームの deviationMedian23 の大きさの最大(カーブ中の偽ハーフを捨てる)
+volatile int devAbsPrev3 = 0;               // 直前 HALF_CURVE_FRAMES フレームの deviationMedian23 の大きさの最大(カーブ中の偽ハーフを捨てる)
 volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う、23 行目の偏差の直近 3 フレームの中央値
 volatile float curveCap = 92.0f;   // カーブの曲がり具合で決めた出力の上限
 volatile signed int deviationMedianFar = 0; // 遠くの行(TRACE_FAR_ROW)の偏差の直近 3 フレームの中央値
@@ -3818,16 +3821,15 @@ void edgeTracerArrey(void)//偏差(allDivisionを作成する関数
             deviationD23 = dd;
         }
         {
-            static int medAbs[3] = {0, 0, 0};
-            int m3 = medAbs[0];
-            if (medAbs[1] > m3)
-                m3 = medAbs[1];
-            if (medAbs[2] > m3)
-                m3 = medAbs[2];
-            devAbsPrev3 = m3; // 今のフレームより前の 3 フレーム
-            medAbs[2] = medAbs[1];
-            medAbs[1] = medAbs[0];
-            medAbs[0] = (median < 0) ? -median : median;
+            static int medAbs[HALF_CURVE_FRAMES] = {0};
+            static int medPos = 0;
+            int mx = 0;
+            for (int i = 0; i < HALF_CURVE_FRAMES; i++)
+                if (medAbs[i] > mx)
+                    mx = medAbs[i];
+            devAbsPrev3 = mx; // 今のフレームより前の HALF_CURVE_FRAMES フレーム
+            medAbs[medPos] = (median < 0) ? -median : median;
+            medPos = (medPos + 1) % HALF_CURVE_FRAMES;
         }
         deviationMedian23 = median;
     }
