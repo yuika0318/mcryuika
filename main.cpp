@@ -93,12 +93,14 @@
                                 //   安全版 26、最速版 28。クランクで外の白線に寄る・落ちるなら 1 下げる
 #define CRANK_FWD_ONLY 1       // 【いじってよい】1 = クランクを左右のモーターとも正転で曲げる(内側を逆転させない)。0 = 今までどおり内側を逆転
                                 //   正転だけで曲げたら右クランクで回り足りず(出口のずれ -76)、左右に振られて落ちた(data0366)ので 0 に戻した
+#define CRANK_FWD_INNER_RIGHT 10 // 【いじってよい】右クランクの内側(右モーター)の出力。0 では内側すぎて怖かった(動画 367)ので 10。まだ内側なら 15、外へ出るなら 5
 #define CRANK_FWD_INNER 0      // 【いじってよい】正転で曲げるときの内側のモーターの出力(%)。曲がり足りず外へ出るなら 0〜10、回りすぎるなら 25〜30
                                 //   内側 15・入る速さ 22 では右クランクで回り足りず(出口のずれ -76、data0366)、内側 0(逆転はしない)・入る速さ 19 にした
 #define CRANK_FWD_APPROACH_ENC 19 // 【いじってよい】正転で曲げるときのクランクに入る速さ。正転は小さく回れないので、逆転(27)より遅く入る。外へ出るなら 1 ずつ下げる
 #define CRANK_FWD_EXTRA_MS 150  // 【基本いじらない】正転は回るのが遅いので、回す時間の上限をこれだけ延ばす(回し終わりはふだんどおりカメラで決める)
 #define CRANK_APPROACH_USE (CRANK_FWD_ONLY ? CRANK_FWD_APPROACH_ENC : CRANK_APPROACH_ENC)
-#define LANE_APPROACH_ENC 22    // 【いじってよい】レーンチェンジで曲がり始めるときの速さ。ハーフを読んだら、この速さまでブレーキ(case 52・53)。
+#define LANE_APPROACH_ENC 20    // 【いじってよい】レーンチェンジで曲がり始めるときの速さ。ハーフを読んだら、この速さまでブレーキ(case 52・53)。
+                                //   左レーンで結束バンドに触れ、右レーンも触れそうだった(data0367: 入る速さ 23〜25)ので 22 → 20
                                 //   完走した回は 20〜24。いちばん安全な版は 21。レーンチェンジでふくらむなら 1 下げる
 
 // ---- カーブ --------------------------------------------------------
@@ -335,7 +337,8 @@
 #define CRANK_END_SEEN 50         // 新しい線が入ってきたとみなす位置(曲がった側の端)。60 では -57 から入ってきた線を見落とし、時間いっぱい回って曲がりすぎた(data0222)
 #define CRANK_END_X 40            // ここまで来たら回すのをやめる位置
 #define CRANK_END_FROM_MS 250     // 回し始めてからこの時間(ms)より前は見ない
-#define CRANK_END_MIN_LEFT_MS 370 // 左クランクはこれより早くやめない。速く入ると 334ms でやめて曲がり足りず外へ落ちた(data0207)
+#define CRANK_END_MIN_LEFT_MS 400 // 左クランクはこれより早くやめない。速く入ると 334ms でやめて曲がり足りず外へ落ちた(data0207)
+                                  // 正転だけで曲げると左クランクの回りが足りず出口のずれ +34〜+50(data0367)だったので 370 → 400
 #define CRANK_END_MIN_MS 330      // これより早くはやめない(ms)
 #define CRANK_END_OUTER 30        // 左クランクの出口で、右側(外側)にもこの位置より外に線が映っていれば、向きがそろったとみなす
 #define CRANK_END_ONE_LINE_LEFT_MS 420 // 線が 1 本しか映らないときは、この時間まで回す
@@ -2091,7 +2094,7 @@ void intTimer(void)
             crankRightMs = ((cnt1 < CRANK_FAST_P23_MS) ? CRANK_RIGHT_FAST_MS : CRANK_RIGHT_MS) + (CRANK_FWD_ONLY ? CRANK_FWD_EXTRA_MS : 0);
             handle(-23);
             if (CRANK_FWD_ONLY)
-                motor(100, CRANK_FWD_INNER); // 正転だけで曲げる(内側のモーターも正転)
+                motor(100, CRANK_FWD_INNER_RIGHT); // 正転だけで曲げる(右クランクの内側=右モーター)
             else
                 motor(100, -90);
             crankNewSeen = false;
