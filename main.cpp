@@ -178,6 +178,8 @@
 // 片側だけ映った線の「行全体の明るい画素数」がこれ未満なら、ハーフではないので無視する
 #define HALF_N_MIN 85
 #define HALF_TO_CROSS_MS 36       // ハーフを読んでからこの時間(ms)以内に反対側が光ったらクロスに直す
+#define HALF_SOFT_MS 60         // ハーフを読んでからこの時間(ms)は、ブレーキを HALF_SOFT_MOTOR までにする(クロスの読み直しを待つ間)
+#define HALF_SOFT_MOTOR 0       // そのあいだの出力の下限(%)。0 = 逆転しない
 #define HALF_TO_CROSS_N_MIN 95
 #define HALF_TO_CROSS_OPP_MIN 26
 // レーンチェンジ(53〜55)で検出の行・中心線の行・偏差の行を手前に下げる行数
@@ -2126,6 +2128,11 @@ void intTimer(void)
         // 速ければ、そのぶん出力を下げる。旋回は決まった時間なので、入る速さがそろえば毎回同じだけ寄る
         {
             int mp = crankApproachMotor(40, LANE_APPROACH_ENC);
+            // ハーフを読んだ直後(HALF_SOFT_MS)は、クロスに読み直されるかもしれないので全力の逆転はかけない。
+            // 右クランクのクロスを最初の 1 コマだけハーフと読み、速さ 41 から -40 の逆転のあとクランクのブレーキも重なって車が前のめりになり、
+            // カメラに線が映らなくなってクランクを曲がれなかった(data0363, 0373, 0374。最初からクロスと読んだ 0348・0356・0358 は曲がれた)
+            if (cnt1 < HALF_SOFT_MS && mp < HALF_SOFT_MOTOR)
+                mp = HALF_SOFT_MOTOR;
             motor(mp, mp);
         }
         myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * LANE_GAIN_52; // 偏差の行も近くにする。近くを見ているのでゲインを下げた(先輩のアドバイス。元 0.32)
