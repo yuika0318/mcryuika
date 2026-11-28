@@ -366,6 +366,7 @@
 #define HALF_C_DARK_MAX 15 // 中心線基準でハーフとみなす反対側の上限
 #define HALF_WEAK_N_MIN 60   // 行全体が HALF_N_MIN に届かなくても、これ以上で下の条件がそろえばハーフ(速くて 1 コマしか映らなかったとき)
 #define HALF_WEAK_N8_MIN 80  // そのとき 8 行の数もこれ以上
+#define HALF_WEAK2_N8_MIN 85 // 8 行の数がこれ以上なら、光った側が HALF_LINE_MIN でもハーフ(data0392 の左ハーフ: 8 行 91)
 #define HALF_WEAK_LIT 27     // 光った側の下限(はっきり光っている)
 #define HALF_WEAK_DARK 3     // 反対側の上限(ほぼ真っ暗)
 // 52 で手前の行の左右がどちらもこれ以上、かつ検出の行の画素数が下の値以上なら、クロスとして扱う
@@ -1417,6 +1418,16 @@ void traceCheckMarks(void)
             if (logLeftCount >= HALF_WEAK_LIT && logRightCount <= HALF_WEAK_DARK && logLeftCountC >= HALF_C_LIT_MIN && logRightCountC <= HALF_C_DARK_MAX)
                 lineflag_left = true;
             else if (logRightCount >= HALF_WEAK_LIT && logLeftCount <= HALF_WEAK_DARK && logRightCountC >= HALF_C_LIT_MIN && logLeftCountC <= HALF_C_DARK_MAX)
+                lineflag_right = true;
+        }
+        // 8 行の数がもう少し多ければ、光った側が HALF_LINE_MIN(23)でもハーフとみなす。
+        // data0392: 右クランク後の左ハーフが速さ 39 で 1 コマだけ(行全体 74・8 行 91・左 24・右 0・中心線基準 左 29・右 11)映り、読まずに落ちた。
+        // data0260〜0392 でこの条件に当たったのは、読み損ねた本物の左ハーフ 2 コマ(data0340, 0392)だけ
+        if (!lineflag_cross && !lineflag_left && !lineflag_right && logBrightTotal >= HALF_WEAK_N_MIN && logBrightTotal8 >= HALF_WEAK2_N8_MIN)
+        {
+            if (logLeftCount >= HALF_LINE_MIN && logRightCount <= HALF_WEAK_DARK && logLeftCountC >= HALF_C_LIT_MIN && logRightCountC <= HALF_C_DARK_MAX)
+                lineflag_left = true;
+            else if (logRightCount >= HALF_LINE_MIN && logLeftCount <= HALF_WEAK_DARK && logRightCountC >= HALF_C_LIT_MIN && logLeftCountC <= HALF_C_DARK_MAX)
                 lineflag_right = true;
         }
         // 8 行で数えた行全体がクロスと同じくらい多ければ、片側だけ光って見えてもクロスにする。
