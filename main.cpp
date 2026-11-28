@@ -52,8 +52,9 @@
                                 //   電池が冷たいと、同じ値でも 1 周 0.5 秒くらい遅い
 #define SPD_MOTOR_MAX 99        // 【いじってよい】出力の上限(%)。安全版 92、最速版 99。充電したての電池で速すぎるときは 92〜95 に下げる
 #define SPD_MOTOR_MIN 50        // 【基本いじらない】出力の下限(%)。下げると上り坂で止まりそうになる
-#define ZONE_CAP_ADD 5.0f       // 【いじってよい】クランク・レーンチェンジのあとなどの区間の出力の上限(84〜92%)を、まとめてこれだけ上げる。
+#define ZONE_CAP_ADD 8.0f       // 【いじってよい】クランク・レーンチェンジのあとなどの区間の出力の上限(84〜92%)を、まとめてこれだけ上げる。
                                 //   0 にすると前と同じ。data0339(25.64 秒)は出力がこの上限に張り付いて、速さの目標(42)まで届いていなかった。
+                                //   +5 で 1 周 約 25.3 秒(data0340)。25 秒を切るため 8 にした
                                 //   カーブで落ちるなら 3 に下げる。速さの上限はエンコーダ(SPD_TARGET_ENC・カーブの上限)でも決まっている
 // 電池補正: 直線で「速さ ÷ 出力」を測って電池の強さを見る(元気な電池 0.35〜0.36、data0316 の弱った電池 0.295)。
 // 電池が弱いときだけ、区間の出力の上限・カーブの出力の上限・上り坂の出力の上限を、弱ったぶんだけ引き上げる。
@@ -341,6 +342,10 @@
 #define HALF_DARK_MAX 20 // ハーフの反対側の上限。S 字で縁の線が映ったコマ(左 22・右 24: data0256)はこれで外す。本物のハーフの反対側は 3〜19
 #define HALF_C_LIT_MIN 26 // 中心線基準でハーフとみなす光った側の下限
 #define HALF_C_DARK_MAX 15 // 中心線基準でハーフとみなす反対側の上限
+#define HALF_WEAK_N_MIN 60   // 行全体が HALF_N_MIN に届かなくても、これ以上で下の条件がそろえばハーフ(速くて 1 コマしか映らなかったとき)
+#define HALF_WEAK_N8_MIN 80  // そのとき 8 行の数もこれ以上
+#define HALF_WEAK_LIT 27     // 光った側の下限(はっきり光っている)
+#define HALF_WEAK_DARK 3     // 反対側の上限(ほぼ真っ暗)
 // 52 で手前の行の左右がどちらもこれ以上、かつ検出の行の画素数が下の値以上なら、クロスとして扱う
 // (実車 data0123: 左クランクのクロスが 右だけ映って右ハーフ扱いになった。本物のハーフでは検出の行の画素数は 40 台)
 #define CROSS_NEAR_P52_MIN 26
@@ -1372,6 +1377,16 @@ void traceCheckMarks(void)
             {
                 lineflag_right = true;
             }
+        }
+        // 速いとハーフが 4 行にかかるのが 1 コマだけになり、行全体の数が HALF_N_MIN に届かないことがある(data0340: 行全体 68・左 28・右 0)。
+        // 8 行の数も多く、片側だけがはっきり光っていて(画面の中央基準でも中心線基準でも)反対側がほぼ真っ暗なら、ハーフとみなす。
+        // data0260〜0340 で、この条件に当てはまったのは data0340 の読み損ねた 1 コマだけ
+        if (!lineflag_cross && !lineflag_left && !lineflag_right && logBrightTotal >= HALF_WEAK_N_MIN && logBrightTotal8 >= HALF_WEAK_N8_MIN)
+        {
+            if (logLeftCount >= HALF_WEAK_LIT && logRightCount <= HALF_WEAK_DARK && logLeftCountC >= HALF_C_LIT_MIN && logRightCountC <= HALF_C_DARK_MAX)
+                lineflag_left = true;
+            else if (logRightCount >= HALF_WEAK_LIT && logLeftCount <= HALF_WEAK_DARK && logRightCountC >= HALF_C_LIT_MIN && logLeftCountC <= HALF_C_DARK_MAX)
+                lineflag_right = true;
         }
         // 8 行で数えた行全体がクロスと同じくらい多ければ、片側だけ光って見えてもクロスにする。
         // data0255 は右クランク手前のクロスを右ハーフ(左 3・右 29、8 行で 156)と読み、レーンチェンジして落ちた
