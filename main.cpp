@@ -65,6 +65,19 @@
 #define BATT_K_REF 0.34f        // 【基本いじらない】これより弱い電池だけ補正する(元気な電池は 0.35〜0.36。0.34 にして、元気な電池ではほぼ補正なし: 過去の速い走りで平均 1.00〜1.01 倍)
 #define BATT_COMP_MAX 1.15f     // 【いじってよい】上限を最大で何倍まで引き上げるか。1.0 にすると補正なし(前と同じ)。電池が弱い日に遅いなら 1.20
 #define BATT_K_ALPHA 0.0005f    // 【基本いじらない】電池の強さの移動平均の係数(直線を走った時間で 約 2 秒)
+// カメラでエンコーダの数え方のずれを直す。エンコーダは車輪の滑りで、同じ区間でも回によって 1〜2 割ちがう数を数えた
+// (data0351: 12,700 で 24.17 秒、data0356: 15,100 で 25.9 秒)。クロス・ハーフの横線が画面の 20 行目から 60 行目まで流れる時間 × エンコーダの値
+// (数え方だけで決まる)が ENC_CAM_REF になるように、エンコーダの値に倍率を掛ける。ログの 174 列目がその倍率 × 1000
+#define ENC_CAM_ON 1            // 【いじってよい】1 で補正する。0 にすると補正しない(前と同じ)
+#define ENC_CAM_REF 2140.0f     // 【いじってよい】目標の値。24.3 秒の走り(data0348)の数え方に合わせた。大きくすると遅く、小さくすると速くなる(2000 で約 7% 速い)
+#define ENC_CAM_ROW_A 20        // 【基本いじらない】測り始める行
+#define ENC_CAM_ROW_B 60        // 【基本いじらない】測り終わる行
+#define ENC_CAM_T_MIN 35.0f     // 【基本いじらない】この時間(ms)より短い・長いものは測り間違いとして使わない
+#define ENC_CAM_T_MAX 150.0f
+#define ENC_CAM_E_MIN 15.0f     // 【基本いじらない】遅すぎるとき(エンコーダの値がこれ未満)は使わない
+#define ENC_CAM_ALPHA 0.3f      // 【基本いじらない】1 回測るごとに平均へ混ぜる割合
+#define ENC_CAM_K_MIN 0.8f      // 【基本いじらない】倍率の下限・上限
+#define ENC_CAM_K_MAX 1.2f
 
 // ---- ブレーキ ------------------------------------------------------
 #define SPD_BRAKE_ENC 45        // 【いじってよい】速さがこれを超えたら強いブレーキ(下り坂など)。SPD_TARGET_ENC + 1 くらいにする。
@@ -598,6 +611,9 @@ volatile float trackMax = 255, trackLo = 120;
 volatile int thHoldCnt = 0;
 volatile int logThreshold = 0;
 volatile int hlineRow = -1; // クロス・ハーフの線(横線)の上の端の行(0 が一番遠く)。映っていなければ -1
+volatile float encScale = 1.0f;   // エンコーダの値に掛ける倍率(カメラで測った数え方のずれの補正)
+volatile float encCamS = 0.0f;    // 横線が 20 行目から 60 行目まで流れる時間 × エンコーダの値 の平均(0 はまだ測っていない)
+volatile unsigned int msClock = 0; // 1ms ごとに増える時計
 volatile int logLineRef = 0, logLeftCountC = 0, logRightCountC = 0, logBrightTotal8 = 0; // 新しい数え方(ログだけ)
 volatile int lineRefX = 0; // ハーフを数える行で追っている中心線の位置
 volatile int logLeftCount = 0, logRightCount = 0, logBrightTotal = 0; // ログ専用(検出に使った左右の明るい画素数、行全体の明るい画素数)
@@ -1481,6 +1497,7 @@ void traceSpeed(void)
             encBadMs++;
             encNow = encGood;
         }
+        encNow *= encScale; // カメラで測った数え方のずれを直す(measureHLineRow)
         spdFast += (encNow - spdFast) * SPD_FAST_ALPHA;
         if (abs(msd_handle) <= SPD_REF_HANDLE_MAX && encNow >= SPD_REF_MIN_ENC)
         {
@@ -1632,7 +1649,7 @@ void traceSpeed(void)
                     motorSpeed = upLimit;
             }
         }
-        logSpdAdj = motorSpeed - motorAcsel;
+        logSpdAdj = (int)(encScale * 1000.0f); // ログの 174 列目: エンコーダの補正の倍率 × 1000(1000 なら補正なし)
         logSpdFast = (int)(spdFast * 10);
         logSpdRef = (int)(spdRef * 10);
     }
@@ -1704,6 +1721,7 @@ void intTimer(void)
     int myHandleVal;
 
     cnt1++;
+    msClock++;
     cnt_msdwritetime++;
     cnt_printf++;
     cnt_msd++;
@@ -2375,6 +2393,7 @@ int crankApproachMotor(int base, int target)
         encGoodA = e;
     else
         e = encGoodA;
+    e = (int)(e * encScale + 0.5f); // カメラで測った数え方のずれを直す
     int m = base;
     if (e > target)
         m = base - (e - target) * CRANK_APPROACH_K;
@@ -2740,9 +2759,17 @@ char getImage(int ix, int iy)
 // 縁の線や中心線は細いので、窓の 3/4 は光らない
 void measureHLineRow(void)
 {
+    static int prevRow = -1;
+    static unsigned int prevT = 0;
+    static bool tracking = false;
+    static float tA = 0.0f;
+    static int sumE = 0;
+    static int nE = 0;
     if (!(pattern == 11 || (pattern >= 21 && pattern <= 23) || (pattern >= 51 && pattern <= 53)) || logThreshold <= 0)
     {
         hlineRow = -1;
+        prevRow = -1;
+        tracking = false;
         return;
     }
     int th = logThreshold;
@@ -2774,6 +2801,57 @@ void measureHLineRow(void)
         }
     }
     hlineRow = found;
+
+    // 横線が ENC_CAM_ROW_A 行目から ENC_CAM_ROW_B 行目まで流れる時間 T(ms)と、そのあいだのエンコーダの平均 E を測る。
+    // E × T は本当の速さに関係なく、エンコーダの数え方だけで決まる(data0357 の 6 回で 2210〜2426、ばらつき ±4%)。
+    // その平均 encCamS が ENC_CAM_REF になるように、エンコーダの値に掛ける倍率 encScale を決める
+    unsigned int now = msClock;
+    int e = encoder.getCnt();
+    if (found < 0 || prevRow < 0 || found < prevRow - 2)
+    {
+        tracking = false; // 線が消えた・上に戻った(別の線や縁)ときはやり直し
+    }
+    else
+    {
+        if (!tracking && prevRow < ENC_CAM_ROW_A && found >= ENC_CAM_ROW_A && found > prevRow)
+        {
+            tA = prevT + (float)(now - prevT) * (ENC_CAM_ROW_A - prevRow) / (float)(found - prevRow);
+            tracking = true;
+            sumE = 0;
+            nE = 0;
+        }
+        if (tracking)
+        {
+            if (e >= ENC_VALID_MIN)
+            {
+                sumE += e;
+                nE++;
+            }
+            if (prevRow < ENC_CAM_ROW_B && found >= ENC_CAM_ROW_B && found > prevRow)
+            {
+                float tB = prevT + (float)(now - prevT) * (ENC_CAM_ROW_B - prevRow) / (float)(found - prevRow);
+                float T = tB - tA;
+                tracking = false;
+                if (nE >= 2 && T >= ENC_CAM_T_MIN && T <= ENC_CAM_T_MAX)
+                {
+                    float E = (float)sumE / nE;
+                    if (E >= ENC_CAM_E_MIN)
+                    {
+                        float S = E * T;
+                        encCamS = (encCamS <= 0.0f) ? S : encCamS + (S - encCamS) * ENC_CAM_ALPHA;
+                        float k = ENC_CAM_REF / encCamS;
+                        if (k < ENC_CAM_K_MIN)
+                            k = ENC_CAM_K_MIN;
+                        if (k > ENC_CAM_K_MAX)
+                            k = ENC_CAM_K_MAX;
+                        encScale = ENC_CAM_ON ? k : 1.0f;
+                    }
+                }
+            }
+        }
+    }
+    prevRow = found;
+    prevT = now;
 }
 
 ///********************************************************************
