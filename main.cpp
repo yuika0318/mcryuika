@@ -69,6 +69,9 @@
 // (data0351: 12,700 で 24.17 秒、data0356: 15,100 で 25.9 秒)。クロス・ハーフの横線が画面の 20 行目から 60 行目まで流れる時間 × エンコーダの値
 // (数え方だけで決まる)が ENC_CAM_REF になるように、エンコーダの値に倍率を掛ける。ログの 174 列目がその倍率 × 1000
 #define ENC_CAM_ON 1            // 【いじってよい】1 で補正する。0 にすると補正しない(前と同じ)
+#define ENC_CAM_INIT 0.88f     // 【いじってよい】走り出してから最初の横線を見るまでの倍率(ENC_CAM_ON が 0 のときはずっとこの倍率)。
+                                //   エンコーダの輪ゴムを新しくしたら多めに数えるようになった(カメラで測った値 2284〜2368、前の輪ゴムで 24.3 秒のときは約 2140)ので、
+                                //   2050 ÷ 約 2330 = 0.88。輪ゴムを替えたら、走ったログから測り直す
 #define ENC_CAM_REF 2050.0f     // 【いじってよい】目標の値。24.3 秒の走り(data0348)の数え方に合わせた。大きくすると遅く、小さくすると速くなる(2000 で約 7% 速い)
                                 //   2140 → 2050 で、カーブ・直線を約 4% 速くした。クランク・レーンに入る本当の速さは 24.3 秒の走りと同じになるように、
                                 //   CRANK_APPROACH_ENC 28 → 27、LANE_APPROACH_ENC 23 → 21 にした(どれも補正したあとのエンコーダの値で比べるため)
@@ -613,8 +616,8 @@ volatile float trackMax = 255, trackLo = 120;
 volatile int thHoldCnt = 0;
 volatile int logThreshold = 0;
 volatile int hlineRow = -1; // クロス・ハーフの線(横線)の上の端の行(0 が一番遠く)。映っていなければ -1
-volatile float encScale = 1.0f;   // エンコーダの値に掛ける倍率(カメラで測った数え方のずれの補正)
-volatile float encCamS = 0.0f;    // 横線が 20 行目から 60 行目まで流れる時間 × エンコーダの値 の平均(0 はまだ測っていない)
+volatile float encScale = ENC_CAM_INIT;   // エンコーダの値に掛ける倍率(カメラで測った数え方のずれの補正)
+volatile float encCamS = ENC_CAM_REF / ENC_CAM_INIT;    // 横線が 20 行目から 60 行目まで流れる時間 × エンコーダの値 の平均(0 はまだ測っていない)
 volatile unsigned int msClock = 0; // 1ms ごとに増える時計
 volatile int logLineRef = 0, logLeftCountC = 0, logRightCountC = 0, logBrightTotal8 = 0; // 新しい数え方(ログだけ)
 volatile int lineRefX = 0; // ハーフを数える行で追っている中心線の位置
@@ -2846,7 +2849,7 @@ void measureHLineRow(void)
                             k = ENC_CAM_K_MIN;
                         if (k > ENC_CAM_K_MAX)
                             k = ENC_CAM_K_MAX;
-                        encScale = ENC_CAM_ON ? k : 1.0f;
+                        encScale = ENC_CAM_ON ? k : ENC_CAM_INIT;
                     }
                 }
             }
