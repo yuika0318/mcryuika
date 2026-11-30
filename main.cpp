@@ -379,6 +379,10 @@
 #define HALF8_LIT 27         // 光った側(中心線の片側、8 行の最大)の下限。片側の幅は 29
 #define HALF8_DARK 15        // 反対側の上限(中心線の半分の幅が 6〜11 入る)
 #define HALF8_CONFIRM_LIT 22 // ハーフと読むには、8 行の最大で中心線の光った側がこれ以上(本物は 27〜29、坂の上の偽物は 12)
+#define SEED_ROW_UP 5          // 線を追う起点を決める行(画像の一番下から何行上か)
+#define SEED_W_MIN 4           // 線とみなす幅の下限(画素)
+#define SEED_W_MAX 40          // 線とみなす幅の上限(画素)。コースの縁や横線はこれより広い
+#define SEED_MAX 45            // 起点を画面の中央からこれ以上は離さない(縁の線は ±55 より外)
 #define HALF_WEAK_LIT 27     // 光った側の下限(はっきり光っている)
 #define HALF_WEAK_DARK 3     // 反対側の上限(ほぼ真っ暗)
 // 52 で手前の行の左右がどちらもこれ以上、かつ検出の行の画素数が下の値以上なら、クロスとして扱う
@@ -3782,8 +3786,13 @@ void edgeTracerArrey(void)//偏差(allDivisionを作成する関数
     CALK_cntRightCenterValue[IMAGE_BOTTOM_EDGE] = 0;
 
     // 一番下の行に対して強制的に偏差位置合わせを行う
-    DIFF_leftDiffPoint[IMAGE_BOTTOM_EDGE][0] = IMAGE_CENTER - 10;  // 左側差分の始まりをセンターから左へ7ずれた位置
-    DIFF_rightDiffPoint[IMAGE_BOTTOM_EDGE][0] = IMAGE_CENTER + 10; // 右側差分の始まりをセンターから右へ7ずれた位置
+    // 起点は、前のコマで一番下のほうに見つけた線の位置(seedX)。毎回画面の中央から探すと、カメラの角度がずれて線が中央から外れたとき、
+    // コースの縁の線を拾って、追う線がまんなかの線と縁の線の間を行ったり来たりした(data0002 12/1: ずれ +34 → -49 → -9 → -57 → +30 → -70)
+    static int seedX = IMAGE_CENTER;
+    if (pattern != 11)
+        seedX = IMAGE_CENTER; // 通常トレース以外(クランク・レーンチェンジなど)は、これまでどおり中央から
+    DIFF_leftDiffPoint[IMAGE_BOTTOM_EDGE][0] = seedX - 10;  // 左側差分の始まり
+    DIFF_rightDiffPoint[IMAGE_BOTTOM_EDGE][0] = seedX + 10; // 右側差分の始まり
 
     // 中心線検出のための左側と右側の偏差位置を演算し、最も中心に近い(要するに正しいであろう)差分点を演算する
     for (int height = IMAGE_HEIGHT - 2; height >= 0; height--) // もし、現在の検証位置がカメラの認識範囲の限界に達していなかった場合これを繰り返す
@@ -3842,6 +3851,20 @@ void edgeTracerArrey(void)//偏差(allDivisionを作成する関数
         }
     }
     //ここまででallDevisionに対して偏差を割り当てることが完了
+
+    // 次のコマの起点(seedX)を更新する。下から SEED_ROW_UP 行上で、左右の端の間が線の幅(SEED_W_MIN〜SEED_W_MAX)なら、その真ん中へ少し寄せる。
+    // 線が見つからないときや、中央から SEED_MAX 以上離れたときは、中央へ戻していく(縁の線に張りついたままにしないため)
+    {
+        int hy = IMAGE_BOTTOM_EDGE - SEED_ROW_UP;
+        int lx = DIFF_leftDiffPoint[hy][CALK_cntLeftCenterValue[hy]];
+        int rx = DIFF_rightDiffPoint[hy][CALK_cntRightCenterValue[hy]];
+        int w = rx - lx;
+        int cx = (lx + rx) / 2;
+        if (pattern == 11 && w >= SEED_W_MIN && w <= SEED_W_MAX && abs(cx - IMAGE_CENTER) <= SEED_MAX)
+            seedX = (seedX * 2 + cx) / 3;
+        else
+            seedX = (seedX * 3 + IMAGE_CENTER) / 4;
+    }
 
     // 端を下の行からたどるので、途中でノイズの端を拾うと線が動いていなくても偏差が 1 フレームだけ跳び、舵が振られる
     // (実車 data0102: 線は同じ位置のまま 偏差 -3→16→-4、舵 0→-4→0)。中央値で単発の跳びを捨てる。遅れは最大 1 フレーム
