@@ -48,10 +48,7 @@
 #define TH_MAX_MIN 190      // 【基本いじらない】線の明るさの平均をこれより下げない(下り坂の影でノイズを拾った対策。元は 215)
 
 // ---- アクセル(速さ) ------------------------------------------------
-#define SPD_TARGET_ENC 31.0f    // 【いじってよい】直線のふだんの速さの目標。1 上げると 1 周 約 0.4 秒速くなる(35 → 39 で 26.6 秒 → 24.9 秒)。
-                                //   【絶対完走版】25.6 秒の安定版(lv6i: クランクの向きの直し入り)から、直線 34 → 31・ブレーキ 35 → 32・カーブの上限 37/30 → 34/27・
-                                //   区間の上限の追加 +5 → 0・カーブの出力の下限 86 → 82 に下げ、揺れ止め TRACE_D 0.4 → 0.6(速い版 lv4u24 と同じ)。
-                                //   クランク・レーンチェンジに入る速さ(26 / 21)は、曲がり方が変わらないようにそのまま
+#define SPD_TARGET_ENC 34.0f    // 【いじってよい】直線のふだんの速さの目標。1 上げると 1 周 約 0.4 秒速くなる(35 → 39 で 26.6 秒 → 24.9 秒)。
                                 //   【安定版(26 秒くらい)】23.97 秒の版(lv4u9)から速さだけを下げた: 直線 37 → 34、ブレーキ 38 → 35、カーブの上限 41/33 → 37/30、
                                 //   カーブの出力 CURVE_K 0.05 → 0.10・下限 92 → 86、区間の上限の追加 +14 → +5、クランクに入る速さ 28 → 26、レーン 22 → 21
                                 //   直線の一番速い速さを抑える(44 → 37、ブレーキ 45 → 38)。クロスに速さ 40〜41 で入ると、クランクの手前のブレーキで
@@ -67,7 +64,7 @@
 #define DOWNHILL_OVER 3.0f      // 【安定版】速さがブレーキの速さをこれ以上こえたら下り坂とみなし、出力の下限を下げる
 #define DOWNHILL_MOTOR_MIN 20.0f // 【安定版】下り坂の出力の下限(%)。0 = 惰性。逆転はしない
 #define SPD_DOWNHILL_BACK 0.2f  // 速さが戻ったあと、出力を下限 50 へ戻す速さ(1ms あたり %)
-#define ZONE_CAP_ADD 0.0f      // 【いじってよい】クランク・レーンチェンジのあとなどの区間の出力の上限(84〜92%)を、まとめてこれだけ上げる。
+#define ZONE_CAP_ADD 5.0f      // 【いじってよい】クランク・レーンチェンジのあとなどの区間の出力の上限(84〜92%)を、まとめてこれだけ上げる。
                                 //   0 にすると前と同じ。data0339(25.64 秒)は出力がこの上限に張り付いて、速さの目標(42)まで届いていなかった。
                                 //   +5 で 1 周 約 25.3 秒(data0340)、+8 で 24.99 秒(data0342)。もっと速くするため 10 にした
                                 //   カーブで落ちるなら 3 に下げる。速さの上限はエンコーダ(SPD_TARGET_ENC・カーブの上限)でも決まっている
@@ -80,9 +77,9 @@
 #define BATT_K_ALPHA 0.0005f    // 【基本いじらない】電池の強さの移動平均の係数(直線を走った時間で 約 2 秒)
 
 // ---- ブレーキ ------------------------------------------------------
-#define SPD_BRAKE_ENC 32        // 【いじってよい】速さがこれを超えたら強いブレーキ(下り坂など)。SPD_TARGET_ENC + 1 くらいにする。
+#define SPD_BRAKE_ENC 35        // 【いじってよい】速さがこれを超えたら強いブレーキ(下り坂など)。SPD_TARGET_ENC + 1 くらいにする。
                                 //   安全版 36、最速版 40。下り坂のあとのカーブで落ちるなら 1〜2 下げる
-#define ZONE_BRAKE_ENC 32       // 【いじってよい】SPD_BRAKE_ENC と同じ値にしておく(もう 1 つのブレーキの入り口)
+#define ZONE_BRAKE_ENC 35       // 【いじってよい】SPD_BRAKE_ENC と同じ値にしておく(もう 1 つのブレーキの入り口)
 #define CRANK_APPROACH_ENC 26   // 【いじってよい】クランクで曲がり始めるときの速さ。クロスを読んだら、この速さまでブレーキ(case 22・23)。
                                 //   完走した回の曲がり始めは 23〜28。29〜30 にしたら曲がり始めが奥になって外へ落ちた(data0236, 0237)。
                                 //   安全版 26、最速版 28。クランクで外の白線に寄る・落ちるなら 1 下げる
@@ -96,8 +93,8 @@
 // 練習コースの右クランク後の S 字(R450 の連続)は、遠くのずれが 60〜75 になる
 #define CURVE_SPD_FROM 40       // 【いじってよい】遠くのずれがこれより大きいと減速し始める。ゆるいカーブでも落ちるなら 35 に下げる
 #define CURVE_SPD_TO 75         // 【基本いじらない】遠くのずれがこれ以上で、上限がいちばん低くなる(画面の端がだいたい 75〜80)
-#define CURVE_SPD_HI 34.0f      // 【いじってよい】ゆるめのカーブの速さの上限
-#define CURVE_SPD_LO 27.0f      // 【いじってよい】きついカーブ(R450 など)の速さの上限。安全版はこの S 字を 27〜31 で通って完走している。
+#define CURVE_SPD_HI 37.0f      // 【いじってよい】ゆるめのカーブの速さの上限
+#define CURVE_SPD_LO 30.0f      // 【いじってよい】きついカーブ(R450 など)の速さの上限。安全版はこの S 字を 27〜31 で通って完走している。
                                 //   23 秒台をねらって HI 41 → 43、LO 33 → 35(data0348 のカーブのずれの最大は 41〜64。戻すなら 41 / 33)
                                 //   きついカーブで落ちるなら 1 ずつ下げる(30、29)。HI・LO とも SPD_TARGET_ENC より大きいと効かない
                                 //   カーブを速くするため HI 37 → 39、LO 31 → 32 に上げた(data0333〜0338 のカーブのずれの最大は 39〜64 で、端の 75 まで余裕があった)
@@ -268,10 +265,7 @@
 #define TRACE_FAR_ROW 10 // 遠くの行(小さいほど遠く)。18 は手前の 23 行目とほぼ同じ値で先読みにならなかった。10 行目はカーブの入口で 1 コマ早く、23 行目の 1.5〜2 倍大きく動く(data0269)
 // 速いほど遠くを強く、手前を弱く、D を強くする(下の TRACE_GAIN_SPAN など)。速さ 25 で今までどおり
 // 速さ 25(今までの平均)で今までと同じ。速くなると、同じ時間で先のカーブに着くので、早めに切り始める
-#define TRACE_FAR_SPD_REF 22.0f
-                                  // 【絶対完走版】25 → 22。舵のゲインは速さで変わり(遅いほど手前のゲインが強い)、直線を 34 → 31 に下げたら
-                                  // 手前のゲインが約 2 割強くなってふらついた(data0021: 直線の舵のばらつき 3.88、安定版 data0020 は 2.36)。
-                                  // 速さの基準を 3 下げて、安定版と同じゲインで走らせる。揺れ止めも安定版と同じ 0.4 に戻す
+#define TRACE_FAR_SPD_REF 25.0f
 #define TRACE_GAIN_SPAN 10.0f     // 速さ 25 からこれだけ速くなったら最大
 #define TRACE_NEAR_CUT 0.5f      // 手前のゲインを最大でこの割合だけ下げる(0.18 → 0.09)
 #define TRACE_FAR_ADD 0.5f      // 遠くのゲインを最大でこの割合だけ上げる(0.08 → 0.12)。速いときは全体を弱くする(速さ 33〜39 で ±35〜60 の揺れが続いた: data0255)
@@ -290,7 +284,7 @@
                                   // data0347 でもカーブの 61% でこの上限に張り付いた(出力 89)ので、0.10 → 0.05、下限 88 → 92 にした
                                   // data0348(約 24.3 秒)でもカーブの 47% で張り付いたので、0.05 → 0.03、下限 92 → 96 にした
                                   // 0.03 / 96、速さの上限 43 / 35 では右クランク後の 2 つ目の S 字に落ちた(data0382, 0354)ので、24.3 秒の版(lv4t)の 0.05 / 92、41 / 33 に戻した
-#define CURVE_MIN 82.0f
+#define CURVE_MIN 86.0f
 #define CURVE_RELEASE 0.03f       // 1ms に戻す出力(%)
 // 通常トレース中もセンターラインを 1 本追い続け、線が 2 本映って真ん中に線がない(センターラインと縁の間に入り込んだ)ときは、
 // 追っている線に向けて舵を切る。偏差は 2 本の真ん中を指して舵が 0 になり、ずれたまま走ってクロスやハーフを読み違えた
@@ -389,6 +383,10 @@
 #define HALF8_LIT 27         // 光った側(中心線の片側、8 行の最大)の下限。片側の幅は 29
 #define HALF8_DARK 15        // 反対側の上限(中心線の半分の幅が 6〜11 入る)
 #define HALF8_CONFIRM_LIT 22 // ハーフと読むには、8 行の最大で中心線の光った側がこれ以上(本物は 27〜29、坂の上の偽物は 12)
+#define HALF8B_N_MIN 50        // 8 行の数 85 から読むハーフ: 行全体の下限
+#define HALF8B_N8_MIN 85       // 8 行の数の下限(ふつうの 8 行のハーフは 100)
+#define HALF8B_DARK_MIN 4      // 反対側の下限(センターラインの半分が映っていること。0 ならコースから外れかけ)
+#define HALF8B_DEV_MAX 30      // ずれの上限(直線で線を追えているとき)
 #define SEED_ROW_UP 5          // 線を追う起点を決める行(画像の一番下から何行上か)
 #define SEED_W_MIN 4           // 線とみなす幅の下限(画素)
 #define SEED_W_MAX 40          // 線とみなす幅の上限(画素)。コースの縁や横線はこれより広い
@@ -412,6 +410,7 @@
 #define CRANK_CAND_WAIT_MS 20
 #define CRANK_BASE_N_MAX 60    // 行全体がこれ未満のコマ(横線が映っていない)で、左右の光り方の基準を作る
 #define CRANK_BOTH_DIFF 6      // 左右とも光ったとき、基準からの増え方がこれ以上ちがう側をクランクの向きにする
+#define CRANK_CAND_RISE 6       // 左クランクの候補にするには、左が探し始めの基準からこれ以上増えていること
 // 線の明るさの平均の下限(これ以下には下げない)
 #define TH_ALPHA 0.05f      // 線・地面の明るさの移動平均の係数(1 フレームごと。時定数 約 0.3s)
 #define TH_DARK_DROP 0.6f   // 最大輝度がこの倍率より急に下がったフレームは、平均を更新せず前の値を使う
@@ -1471,6 +1470,19 @@ void traceCheckMarks(void)
             else if (logRightCount8 >= HALF8_LIT && logLeftCount8 <= HALF8_DARK)
                 lineflag_right = true;
         }
+        // 速くてハーフが 2 コマしか映らず、8 行の数が 87〜89 で上の 100 に届かずに読めなかった(data0025 12/1: 速さ 37、8 行の左右 29/9、中心線基準 29/8。data0022 も)。
+        // 8 行でも中心線基準でも片側だけ埋まり、反対側にはセンターラインの半分(4〜15)だけが映っていて、線を追えている(ずれ 2〜30)ときは、8 行の数 85 からハーフにする。
+        // data0399〜0025 で当たったのは、読み損ねたこの 3 コマだけ
+        if (!lineflag_cross && !lineflag_left && !lineflag_right && logBrightTotal >= HALF8B_N_MIN && logBrightTotal8 >= HALF8B_N8_MIN &&
+            abs(deviationMedian23) >= 2 && abs(deviationMedian23) <= HALF8B_DEV_MAX)
+        {
+            if (logLeftCount8 >= HALF8_LIT && logRightCount8 >= HALF8B_DARK_MIN && logRightCount8 <= HALF8_DARK &&
+                logLeftCountC >= HALF_C_LIT_MIN && logRightCountC >= HALF8B_DARK_MIN && logRightCountC <= HALF_C_DARK_MAX)
+                lineflag_left = true;
+            else if (logRightCount8 >= HALF8_LIT && logLeftCount8 >= HALF8B_DARK_MIN && logLeftCount8 <= HALF8_DARK &&
+                     logRightCountC >= HALF_C_LIT_MIN && logLeftCountC >= HALF8B_DARK_MIN && logLeftCountC <= HALF_C_DARK_MAX)
+                lineflag_right = true;
+        }
         // 8 行で数えた行全体がクロスと同じくらい多ければ、片側だけ光って見えてもクロスにする。
         // data0255 は右クランク手前のクロスを右ハーフ(左 3・右 29、8 行で 156)と読み、レーンチェンジして落ちた
         if (!lineflag_cross && (lineflag_left || lineflag_right) && logBrightTotal8 >= CROSS_N8_MIN)
@@ -2117,7 +2129,11 @@ void intTimer(void)
     case 23:
         // クロスライン後のトレース、クランク検出
 
-        if (crankCandTime < 0 && logBrightTotal >= CRANK_CAND_N_MIN && logLeftCount >= CRANK_CAND_L_MIN && logRightCount <= CRANK_CAND_R_MAX)
+        // 左クランクの候補は、左が探し始めの基準より CRANK_CAND_RISE 以上増えたときだけ。車が線の右にずれてセンターラインが左の窓に入ると、
+        // 左がふだんから 15〜19 光っていて、右クランクの横線が映り始めたコマ(行全体 76)で候補になり、左に曲がって落ちた(data0024 12/1、data0405)。
+        // 候補で左に決めて曲がれた 4 回は、どれも基準から 9〜10 増えていた
+        if (crankCandTime < 0 && logBrightTotal >= CRANK_CAND_N_MIN && logLeftCount >= CRANK_CAND_L_MIN && logRightCount <= CRANK_CAND_R_MAX &&
+            (crankBaseL < 0.0f || logLeftCount - crankBaseL >= CRANK_CAND_RISE))
         {
             crankCandTime = cnt1;
         }
