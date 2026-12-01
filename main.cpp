@@ -58,8 +58,6 @@
                                 //   35 = 安全版、39 = 最速版。カーブで落ちるなら 1 ずつ下げる。40 以上は試していない
                                 //   電池が冷たいと、同じ値でも 1 周 0.5 秒くらい遅い
 #define SPD_MOTOR_MAX 99        // 【いじってよい】出力の上限(%)。安全版 92、最速版 99。充電したての電池で速すぎるときは 92〜95 に下げる
-#define START_BOOST_MS 700      // 【いじってよい】全力スタートの時間(ms)。700ms で 1m 弱。タイヤが空回りしたり、走り出しで線から外れるなら短く
-#define START_BOOST_MOTOR 100   // 全力スタートの出力(%)
 #define SPD_MOTOR_MIN 50        // 【基本いじらない】出力の下限(%)。下げると上り坂で止まりそうになる
 #define ZONE_CAP_ADD 14.0f      // 【いじってよい】クランク・レーンチェンジのあとなどの区間の出力の上限(84〜92%)を、まとめてこれだけ上げる。
                                 //   0 にすると前と同じ。data0339(25.64 秒)は出力がこの上限に張り付いて、速さの目標(42)まで届いていなかった。
@@ -1746,20 +1744,6 @@ void traceSpeed(void)
     }
     if (encBad && motorSpeed > ENC_BAD_MOTOR_MAX)
         motorSpeed = ENC_BAD_MOTOR_MAX;
-    // 全力スタート: 走り出してから START_BOOST_MS のあいだは出力 START_BOOST_MOTOR。
-    // これまでは、エンコーダの速さが 20 をこえるまで出力 74 のままで(エンコーダが遅いときの上限)、最初の 1〜1.25 秒をゆっくり加速していた
-    // (data0031〜0033 12/1: 0.5 秒で速さ 17)。ゲートの下ではエンコーダが変な値を読むことがあるので、エンコーダではなく時間で区切る。
-    // 終わったあとすぐ下がらないように、速さの制御の出力(spdMotor)も上げておく(速さの上限はいつもの制御が守る)
-    {
-        static int boostMs = 0;
-        if (zoneKind == 3 && boostMs < START_BOOST_MS)
-        {
-            boostMs++;
-            motorSpeed = START_BOOST_MOTOR;
-            if (spdMotor < SPD_MOTOR_MAX)
-                spdMotor = SPD_MOTOR_MAX;
-        }
-    }
 }
 
 // 舵を決める。返した値を handle() に渡す
@@ -3957,14 +3941,34 @@ void edgeTracerArrey(void)//偏差(allDivisionを作成する関数
     // 端を下の行からたどるので、途中でノイズの端を拾うと線が動いていなくても偏差が 1 フレームだけ跳び、舵が振られる
     // (実車 data0102: 線は同じ位置のまま 偏差 -3→16→-4、舵 0→-4→0)。中央値で単発の跳びを捨てる。遅れは最大 1 フレーム
     {
-        static int devHistory[3] = {0, 0, 0};
+        // 中央値は直近 5 フレームでとる(3 フレームでは 2 回続けて跳ぶと通ってしまう)。
+        // 夕方の光(線が少し暗く映る: 60 行目の線の明るさ 248 → 224〜240)では、直線でもずれが 1 コマで 10 以上跳ぶコマが 3〜4% → 12〜34% に増え、
+        // カーブで大きく振れて落ちた(data0035〜0037 12/1)。カメラの向き(線の太さを明るさの半分で測ると 36 前後)・電池・エンコーダは変わっていなかった。
+        // 5 フレームにすると、跳びが 2 回続いても捨てられる。遅れは 1 フレーム増える(約 0.017 秒)
+        static int devHistory[5] = {0, 0, 0, 0, 0};
+        devHistory[4] = devHistory[3];
+        devHistory[3] = devHistory[2];
         devHistory[2] = devHistory[1];
         devHistory[1] = devHistory[0];
         devHistory[0] = allDeviation[23];
-        int a = devHistory[0], b = devHistory[1], c = devHistory[2];
-        int lo = (a < b) ? a : b;
-        int hi = (a < b) ? b : a;
-        int median = (c < lo) ? lo : ((c > hi) ? hi : c);
+        int median;
+        {
+            int v[5];
+            for (int i = 0; i < 5; i++)
+                v[i] = devHistory[i];
+            for (int i = 1; i < 5; i++) // 5 個だけなので挿入ソート
+            {
+                int t = v[i];
+                int j = i - 1;
+                while (j >= 0 && v[j] > t)
+                {
+                    v[j + 1] = v[j];
+                    j--;
+                }
+                v[j + 1] = t;
+            }
+            median = v[2];
+        }
         {
             // ずれの動き(揺れ止めに使う)は、1 コマ前とではなく 2 コマ前との差の半分にする。直線でも 23 行目のずれは 1 コマごとに 10〜15 跳ぶことがあり
             // (線は動いていない)、揺れ止め 0.6 がその跳びに反応して舵が細かく切り返した(data0032 12/1: 直線で 1 秒に 7 回)。2 コマで見ると跳びは半分になり、
