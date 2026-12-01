@@ -58,6 +58,8 @@
                                 //   35 = 安全版、39 = 最速版。カーブで落ちるなら 1 ずつ下げる。40 以上は試していない
                                 //   電池が冷たいと、同じ値でも 1 周 0.5 秒くらい遅い
 #define SPD_MOTOR_MAX 99        // 【いじってよい】出力の上限(%)。安全版 92、最速版 99。充電したての電池で速すぎるときは 92〜95 に下げる
+#define START_BOOST_MS 700      // 【いじってよい】全力スタートの時間(ms)。700ms で 1m 弱。タイヤが空回りしたり、走り出しで線から外れるなら短く
+#define START_BOOST_MOTOR 100   // 全力スタートの出力(%)
 #define SPD_MOTOR_MIN 50        // 【基本いじらない】出力の下限(%)。下げると上り坂で止まりそうになる
 #define ZONE_CAP_ADD 14.0f      // 【いじってよい】クランク・レーンチェンジのあとなどの区間の出力の上限(84〜92%)を、まとめてこれだけ上げる。
                                 //   0 にすると前と同じ。data0339(25.64 秒)は出力がこの上限に張り付いて、速さの目標(42)まで届いていなかった。
@@ -1744,6 +1746,20 @@ void traceSpeed(void)
     }
     if (encBad && motorSpeed > ENC_BAD_MOTOR_MAX)
         motorSpeed = ENC_BAD_MOTOR_MAX;
+    // 全力スタート: 走り出してから START_BOOST_MS のあいだは出力 START_BOOST_MOTOR。
+    // これまでは、エンコーダの速さが 20 をこえるまで出力 74 のままで(エンコーダが遅いときの上限)、最初の 1〜1.25 秒をゆっくり加速していた
+    // (data0031〜0033 12/1: 0.5 秒で速さ 17)。ゲートの下ではエンコーダが変な値を読むことがあるので、エンコーダではなく時間で区切る。
+    // 終わったあとすぐ下がらないように、速さの制御の出力(spdMotor)も上げておく(速さの上限はいつもの制御が守る)
+    {
+        static int boostMs = 0;
+        if (zoneKind == 3 && boostMs < START_BOOST_MS)
+        {
+            boostMs++;
+            motorSpeed = START_BOOST_MOTOR;
+            if (spdMotor < SPD_MOTOR_MAX)
+                spdMotor = SPD_MOTOR_MAX;
+        }
+    }
 }
 
 // 舵を決める。返した値を handle() に渡す
