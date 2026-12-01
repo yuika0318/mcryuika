@@ -660,6 +660,8 @@ volatile bool lineflag_right = false;
 volatile bool lineflag_cross = false;
 
 volatile signed int allDeviation[IMAGE_HEIGHT];
+volatile int crankForce = 0;  // クランクの向きを基準から決めたとき(1: 右、-1: 左、0: いつもの判定)
+volatile bool crankWait = false; // 左右とも光って差がはっきりしないので、次のコマを待つ
 volatile float crankBaseL = -1.0f, crankBaseR = 0.0f; // クランクを探しているあいだの、左右の光り方の基準
 volatile int devAbsPrev3 = 0;               // 直前 HALF_CURVE_FRAMES フレームの deviationMedian23 の大きさの最大(カーブ中の偽ハーフを捨てる)
 volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う、23 行目の偏差の直近 3 フレームの中央値
@@ -2121,8 +2123,8 @@ void intTimer(void)
                 crankBaseR += (logRightCount - crankBaseR) * 0.3f;
             }
         }
-        int crankForce = 0; // 1: 右、-1: 左、0: いつもの判定
-        bool crankWait = false;
+        crankForce = 0; // 1: 右、-1: 左、0: いつもの判定
+        crankWait = false;
         if ((lineflag_left && lineflag_right) || (logLeftCount >= CRANK_LINE_MIN && logRightCount >= CRANK_LINE_MIN))
         {
             float bl = (crankBaseL < 0.0f) ? 0.0f : crankBaseL;
