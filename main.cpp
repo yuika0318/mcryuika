@@ -59,6 +59,9 @@
                                 //   電池が冷たいと、同じ値でも 1 周 0.5 秒くらい遅い
 #define SPD_MOTOR_MAX 99        // 【いじってよい】出力の上限(%)。安全版 92、最速版 99。充電したての電池で速すぎるときは 92〜95 に下げる
 #define SPD_MOTOR_MIN 50        // 【基本いじらない】出力の下限(%)。下げると上り坂で止まりそうになる
+#define DOWNHILL_OVER 2.0f      // 【いじってよい】速さがブレーキの速さ(カーブではカーブの上限)をこれ以上こえたら、出力の下限を下げて強くブレーキする
+#define DOWNHILL_MOTOR_MIN 20.0f // 【安定版】下り坂の出力の下限(%)。0 = 惰性。逆転はしない
+#define SPD_DOWNHILL_BACK 0.2f  // 速さが戻ったあと、出力を下限 50 へ戻す速さ(1ms あたり %)
 #define ZONE_CAP_ADD 14.0f      // 【いじってよい】クランク・レーンチェンジのあとなどの区間の出力の上限(84〜92%)を、まとめてこれだけ上げる。
                                 //   0 にすると前と同じ。data0339(25.64 秒)は出力がこの上限に張り付いて、速さの目標(42)まで届いていなかった。
                                 //   +5 で 1 周 約 25.3 秒(data0340)、+8 で 24.99 秒(data0342)。もっと速くするため 10 にした
@@ -1583,8 +1586,14 @@ void traceSpeed(void)
         {
             spdMotor -= (encNow - spdBrake) * SPD_BRAKE_RATE * ((spdCap < 999.0f) ? SPD_CAP_BRAKE_MUL : 1.0f);
         }
-        if (spdMotor < SPD_MOTOR_MIN)
-            spdMotor = SPD_MOTOR_MIN;
+        // 下り坂: ブレーキの速さを DOWNHILL_OVER 以上こえているときは、出力の下限を DOWNHILL_MOTOR_MIN まで下げる。
+        // 下限 50 のままだと、下り坂で速さが 44〜47 まで上がり、坂の下のカーブで外へ出た(安定版 data0389: 目標 34 なのに 44)。
+        // カーブでもカーブの上限をこえていれば同じように効く(data0053 12/2: 下り坂・カーブで速さ 35〜38、出力 50 から下がらなかった)。上り坂では速さが目標より遅いので入らない
+        float motorMin = (encNow > spdBrake + DOWNHILL_OVER) ? DOWNHILL_MOTOR_MIN : SPD_MOTOR_MIN;
+        if (spdMotor < motorMin)
+            spdMotor = motorMin;
+        if (spdMotor < SPD_MOTOR_MIN && encNow <= spdBrake)
+            spdMotor += SPD_DOWNHILL_BACK; // 速さが戻ったら下限 50 まで少しずつ戻す
         if (spdMotor > SPD_MOTOR_MAX)
             spdMotor = SPD_MOTOR_MAX;
         // 電池の強さ(直線の 速さ ÷ 出力)を測って、上限をどれだけ引き上げるか(battComp)を決める
@@ -1637,8 +1646,8 @@ void traceSpeed(void)
             if (zoneMotor > spdMotor)
                 zoneMotor = spdMotor;
             zoneMotor -= ZONE_BRAKE_RATE;
-            if (zoneMotor < ZONE_BRAKE_MIN)
-                zoneMotor = ZONE_BRAKE_MIN;
+            if (zoneMotor < ((spdMotor < ZONE_BRAKE_MIN) ? spdMotor : ZONE_BRAKE_MIN))
+                zoneMotor = (spdMotor < ZONE_BRAKE_MIN) ? spdMotor : ZONE_BRAKE_MIN; // 下り坂で spdMotor が 50 より下がったときは、そこまで下げてよい
         }
         motorSpeed = (int)((spdMotor < zoneMotor) ? spdMotor : zoneMotor);
         {
