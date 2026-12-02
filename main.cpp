@@ -491,11 +491,11 @@
 #define ENC_SCALE 0.93f
 // 光に合わせて速さを落とす: 舵に使うずれが 1 コマで 10 以上跳ぶ割合が、直近 2 秒で LIGHT_RATE_HI をこえたら、速さを少しずつ最大 LIGHT_SLOW_MAX 分の 1 まで落とす。
 // 夕方〜夜は映りが乱れて(跳びが 3% → 13〜24%)、速い版だけカーブで振れて落ちた。遅い版は同じ光でも跳びが 2.4% で走れた(data0038)
-#define LIGHT_WIN 120          // 数えるフレーム数(約 2 秒)
-#define LIGHT_RATE_HI 0.10f    // これをこえたら速さを落としていく(明るいときの 2 秒の窓は最大 10% くらい)
+#define LIGHT_WIN 90           // 数えるフレーム数(約 1.5 秒)。2 秒では、走り出して 4.5 秒の最初のカーブに間に合わなかった(data0019 12/2)
+#define LIGHT_RATE_HI 0.09f    // これをこえたら速さを落としていく
 #define LIGHT_RATE_LO 0.06f    // これを下回ったら戻していく
-#define LIGHT_STEP 0.002f      // 1 フレームで変える量(0.1 変えるのに約 0.8 秒)
-#define LIGHT_SLOW_MAX 1.12f   // いちばん落としたとき(約 1 割遅い: 直線 37 → 33、カーブも同じ割合)
+#define LIGHT_STEP 0.003f      // 1 フレームで変える量(0.1 変えるのに約 0.6 秒)
+#define LIGHT_SLOW_MAX 1.18f   // いちばん落としたとき(約 15% 遅い: 直線 37 → 31〜32、カーブも同じ割合)。走り出しはこの遅さから始める
 
 //------------------------------------------------------------------//
 // Constructor
@@ -666,7 +666,7 @@ volatile bool lineflag_right = false;
 volatile bool lineflag_cross = false;
 
 volatile signed int allDeviation[IMAGE_HEIGHT];
-volatile float lightSlow = 1.0f;            // 映りが乱れているときに速さを落とす倍率(1.0 = そのまま)
+volatile float lightSlow = LIGHT_SLOW_MAX; // 走り出しは遅いほうから(映りがきれいだと分かったら速くする)            // 映りが乱れているときに速さを落とす倍率(1.0 = そのまま)
 volatile int devAbsPrev3 = 0;               // 直前 HALF_CURVE_FRAMES フレームの deviationMedian23 の大きさの最大(カーブ中の偽ハーフを捨てる)
 volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う、23 行目の偏差の直近 3 フレームの中央値
 volatile float curveCap = 92.0f;   // カーブの曲がり具合で決めた出力の上限
@@ -3902,6 +3902,9 @@ void edgeTracerArrey(void)//偏差(allDivisionを作成する関数
             static unsigned char jumpHist[LIGHT_WIN] = {0};
             static int jumpPos = 0;
             static int jumpSum = 0;
+            static int lightFrames = 0; // 通常トレースのフレーム数(窓がたまるまでは速くしない)
+            if (pattern == 11 && lightFrames < LIGHT_WIN)
+                lightFrames++;
             int jmp = (pattern == 11 && abs(median - deviationMedian23) >= 10) ? 1 : 0;
             jumpSum += jmp - jumpHist[jumpPos];
             jumpHist[jumpPos] = jmp;
@@ -3910,7 +3913,7 @@ void edgeTracerArrey(void)//偏差(allDivisionを作成する関数
             // 乱れが多いあいだは少しずつ速さを落とし、少なくなったら少しずつ戻す(急に変えない)
             if (rate > LIGHT_RATE_HI)
                 lightSlow += LIGHT_STEP;
-            else if (rate < LIGHT_RATE_LO)
+            else if (rate < LIGHT_RATE_LO && lightFrames >= LIGHT_WIN)
                 lightSlow -= LIGHT_STEP;
             if (lightSlow > LIGHT_SLOW_MAX)
                 lightSlow = LIGHT_SLOW_MAX;
