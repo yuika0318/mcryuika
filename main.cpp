@@ -381,6 +381,8 @@
 #define HALF_WEAK_N8_MIN 80  // そのとき 8 行の数もこれ以上
 #define HALF_WEAK2_N8_MIN 85 // 8 行の数がこれ以上なら、光った側が HALF_LINE_MIN でもハーフ(data0392 の左ハーフ: 8 行 91)
 #define HALF8_N8_MIN 100     // 8 行の最大で数えたハーフ: 8 行の数がこれ以上(ふだんの直線は 35〜50、ハーフは 100〜110)
+#define HALF_BAND_UP 3         // ハーフ・クロスを数える帯: 検出の行から上へ(遠く)何行
+#define HALF_BAND_DOWN 7       // 検出の行から下へ(手前)何行(この行は含まない)。合わせて 10 行(広げすぎるとカーブの線が斜めに映って数が増え、ハーフと読み違えやすくなる)
 #define HALF8_LIT 27         // 光った側(中心線の片側、8 行の最大)の下限。片側の幅は 29
 #define HALF8_DARK 15        // 反対側の上限(中心線の半分の幅が 6〜11 入る)
 #define HALF_WEAK_LIT 27     // 光った側の下限(はっきり光っている)
@@ -3392,7 +3394,9 @@ void createLineFlag(int rowNum)
         for (int x = 0; x < IMAGE_WIDTH; x++)
         {
             int m = 0;
-            for (int y = rowNum - 2; y < rowNum + 6; y++)
+            // 12/2: 帯を 8 行(rowNum-2〜+5)から 10 行(rowNum-3〜+6)に広げる。速さ 38 で、右クランク後の左ハーフが
+            // 2 コマの間に入って 8 行の帯にも映らず、読み飛ばして落ちた(data0000 12/2: 8 行の数は最大 33)。帯が広いほど、速くても映る
+            for (int y = rowNum - HALF_BAND_UP; y < rowNum + HALF_BAND_DOWN; y++)
             {
                 int v = getImage(x, y);
                 if (v > m)
