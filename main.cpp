@@ -42,15 +42,27 @@
                             //   クロスやハーフを読み落とす・線が暗く映る(178 列目が 230 より低い) → 0.75。それでもだめなら 0.70
                             //   何もないところでハーフ・クロスと読む(地面がテカる、179 列目が 150 より高い) → 0.85
                             //   0.70 未満・0.90 より上はやめる(ノイズを拾う / 線を見落とす)
-#define TH_FRAME_MIN 0.75f  // 【基本いじらない】そのコマの線がいつもの 0.75 倍以上の明るさなら、そのコマに合わせてしきい値を下げる(暗い会場・暖色系の照明対策)
+#define TH_FRAME_MIN 0.60f  // 【基本いじらない】そのコマの線がいつもの 0.75 倍以上の明るさなら、そのコマに合わせてしきい値を下げる(暗い会場・暖色系の照明対策)
+                            //   0.75 では、昼すぎに右クランクの手前で線が 180〜210 と暗く映ったとき(いつもは 255)しきい値が下がらず、線を見落としてクランクを読めなかった
+                            //   (data0373, 0374, 0378)。0.60 にしても、過去のログで余計な帯は増えず、線を見落とすコマは半分になった
 #define TH_MAX_MIN 190      // 【基本いじらない】線の明るさの平均をこれより下げない(下り坂の影でノイズを拾った対策。元は 215)
 
 // ---- アクセル(速さ) ------------------------------------------------
-#define SPD_TARGET_ENC 39.0f    // 【いじってよい】直線のふだんの速さの目標。1 上げると 1 周 約 0.4 秒速くなる(35 → 39 で 26.6 秒 → 24.9 秒)。
+#define SPD_TARGET_ENC 37.0f    // 【いじってよい】直線のふだんの速さの目標。1 上げると 1 周 約 0.4 秒速くなる(35 → 39 で 26.6 秒 → 24.9 秒)。
+                                //   直線の一番速い速さを抑える(44 → 37、ブレーキ 45 → 38)。クロスに速さ 40〜41 で入ると、クランクの手前のブレーキで
+                                //   カメラの映像が白く飛び、右クランクを曲がれなかった(data0363, 0373, 0374, 0378, 0380)。30 で入った data0381 は映像もきれいで曲がれた。
+                                //   コースに頼らず、どのクロスにも速すぎる速さで入らないようにする
+                                //   1 周 1 秒縮めるため、速さを 4〜5% 上げた: 直線 42 → 44、ブレーキ 43 → 45、区間の上限 +10 → +14、カーブの上限 39/32 → 41/33
+                                //   (lv4q までの値に戻すなら 42 / 43 / 10 / 39 / 32)
+                                //   エンコーダを直したら同じ値でも遅くなったので 39 → 42 に上げた。ブレーキ(40)のままだと 40 で止められて目標に届かないので、ブレーキも 43 にした
                                 //   35 = 安全版、39 = 最速版。カーブで落ちるなら 1 ずつ下げる。40 以上は試していない
                                 //   電池が冷たいと、同じ値でも 1 周 0.5 秒くらい遅い
 #define SPD_MOTOR_MAX 99        // 【いじってよい】出力の上限(%)。安全版 92、最速版 99。充電したての電池で速すぎるときは 92〜95 に下げる
 #define SPD_MOTOR_MIN 50        // 【基本いじらない】出力の下限(%)。下げると上り坂で止まりそうになる
+#define ZONE_CAP_ADD 14.0f      // 【いじってよい】クランク・レーンチェンジのあとなどの区間の出力の上限(84〜92%)を、まとめてこれだけ上げる。
+                                //   0 にすると前と同じ。data0339(25.64 秒)は出力がこの上限に張り付いて、速さの目標(42)まで届いていなかった。
+                                //   +5 で 1 周 約 25.3 秒(data0340)、+8 で 24.99 秒(data0342)。もっと速くするため 10 にした
+                                //   カーブで落ちるなら 3 に下げる。速さの上限はエンコーダ(SPD_TARGET_ENC・カーブの上限)でも決まっている
 // 電池補正: 直線で「速さ ÷ 出力」を測って電池の強さを見る(元気な電池 0.35〜0.36、data0316 の弱った電池 0.295)。
 // 電池が弱いときだけ、区間の出力の上限・カーブの出力の上限・上り坂の出力の上限を、弱ったぶんだけ引き上げる。
 // 上限が出力で決まっていたので、電池が弱いと上限に張り付いて遅かった(data0316: 出力 85〜89 で速さ 25.7、元気な 0285 は 31.5。1 周 27.6 秒)。
@@ -60,9 +72,9 @@
 #define BATT_K_ALPHA 0.0005f    // 【基本いじらない】電池の強さの移動平均の係数(直線を走った時間で 約 2 秒)
 
 // ---- ブレーキ ------------------------------------------------------
-#define SPD_BRAKE_ENC 40        // 【いじってよい】速さがこれを超えたら強いブレーキ(下り坂など)。SPD_TARGET_ENC + 1 くらいにする。
+#define SPD_BRAKE_ENC 38        // 【いじってよい】速さがこれを超えたら強いブレーキ(下り坂など)。SPD_TARGET_ENC + 1 くらいにする。
                                 //   安全版 36、最速版 40。下り坂のあとのカーブで落ちるなら 1〜2 下げる
-#define ZONE_BRAKE_ENC 40       // 【いじってよい】SPD_BRAKE_ENC と同じ値にしておく(もう 1 つのブレーキの入り口)
+#define ZONE_BRAKE_ENC 38       // 【いじってよい】SPD_BRAKE_ENC と同じ値にしておく(もう 1 つのブレーキの入り口)
 #define CRANK_APPROACH_ENC 28   // 【いじってよい】クランクで曲がり始めるときの速さ。クロスを読んだら、この速さまでブレーキ(case 22・23)。
                                 //   完走した回の曲がり始めは 23〜28。29〜30 にしたら曲がり始めが奥になって外へ落ちた(data0236, 0237)。
                                 //   安全版 26、最速版 28。クランクで外の白線に寄る・落ちるなら 1 下げる
@@ -76,9 +88,11 @@
 // 練習コースの右クランク後の S 字(R450 の連続)は、遠くのずれが 60〜75 になる
 #define CURVE_SPD_FROM 40       // 【いじってよい】遠くのずれがこれより大きいと減速し始める。ゆるいカーブでも落ちるなら 35 に下げる
 #define CURVE_SPD_TO 75         // 【基本いじらない】遠くのずれがこれ以上で、上限がいちばん低くなる(画面の端がだいたい 75〜80)
-#define CURVE_SPD_HI 37.0f      // 【いじってよい】ゆるめのカーブの速さの上限
-#define CURVE_SPD_LO 31.0f      // 【いじってよい】きついカーブ(R450 など)の速さの上限。安全版はこの S 字を 27〜31 で通って完走している。
+#define CURVE_SPD_HI 41.0f      // 【いじってよい】ゆるめのカーブの速さの上限
+#define CURVE_SPD_LO 33.0f      // 【いじってよい】きついカーブ(R450 など)の速さの上限。安全版はこの S 字を 27〜31 で通って完走している。
+                                //   23 秒台をねらって HI 41 → 43、LO 33 → 35(data0348 のカーブのずれの最大は 41〜64。戻すなら 41 / 33)
                                 //   きついカーブで落ちるなら 1 ずつ下げる(30、29)。HI・LO とも SPD_TARGET_ENC より大きいと効かない
+                                //   カーブを速くするため HI 37 → 39、LO 31 → 32 に上げた(data0333〜0338 のカーブのずれの最大は 39〜64 で、端の 75 まで余裕があった)
 #define CURVE_CAP_DOWN 0.04f    // 【基本いじらない】上限を下げる速さ(1ms ごと。0.1 秒で 4)
 #define CURVE_CAP_UP 0.005f     // 【基本いじらない】上限を戻す速さ(1ms ごと。0.1 秒で 0.5)。速く戻すとカーブの中でガタガタした(data0313)
 #define SPD_CAP_BRAKE_MUL 1.5f  // 【基本いじらない】上限を超えたときのブレーキの強さ(下り坂のブレーキの何倍か)。4 だとガタガタした
@@ -89,6 +103,9 @@
                                 //   0.26 以上はクランクの手前で振れて、クランクを見つけられなかった(data0210, 0211)
 #define TRACE_FAR_K 0.08f       // 【いじってよい】遠く(10 行目)のずれに掛ける強さ(先読み)。カーブの入口で遅れて外へふくらむなら 0.09〜0.10
 #define TRACE_D 0.4f            // 【基本いじらない】ずれの動きに掛ける強さ(揺れ止め)
+#define TRACE_BIG_FROM 30       // 【いじってよい】手前のずれがこれより大きいと、舵を足し始める(きついカーブで外へふくらみかけたとき)
+#define TRACE_BIG_K 0.10f       // 【いじってよい】超えたずれ 1 につき足す舵。0 にすると前と同じ。ずれ 60 なら +3。
+                                //   まだカーブで外へ出るなら 0.15、カーブの中でガタガタ揺れるなら 0.05
 #define LOST_STEER 25           // 【基本いじらない】線が画面の端から消えたとき、消えた側へ切り続ける舵(クランクと同じ強さ。いちばん大きい切れ角)
 #define CRANK_LOCK_MS 700       // 【基本いじらない】クランクのあと、手前の 1 行だけで線を追いかける時間(ms)。1200 だと右クランク後の S 字の入口でも
                                 //   追いかけが続き、舵が半分しか切れずに落ちた(data0285, 0311, 0314)。短くしすぎると、出た直後に別の線をつかむ
@@ -167,8 +184,16 @@
 // 左クランクのあとも、1.2〜1.3 秒後に偽のクロスを読んだ(実車 data0105, 0118)。本物のハーフは 2.0 秒以上あと
 #define LINE_DETECT_WAIT_LCRANK_MS 1500
 // 片側だけ映った線の「行全体の明るい画素数」がこれ未満なら、ハーフではないので無視する
+#define HALF_CURVE_DEV 41        // 直前 HALF_CURVE_FRAMES フレームのずれがこれ以上ならハーフを捨てる
+#define HALF_CURVE_FRAMES 10     // 見るフレーム数(約 0.17 秒)。3 では、S 字の切り返しでずれが +60 → -31 と 0 を通ったところの偽ハーフ(data0397)を
+                                 // 捨てられなかった。10 にすると、レーンチェンジした本物のハーフは最大 36、S 字の偽物 8 件は 45 以上。
+                                 // 10 フレームで 41 以上になる本物は、クロスの最初のコマをハーフと読んだもの(data0280, 0386)だけで、次のコマでクロスとして読める
 #define HALF_N_MIN 85
 #define HALF_TO_CROSS_MS 36       // ハーフを読んでからこの時間(ms)以内に反対側が光ったらクロスに直す
+#define HALF_SOFT_MS 60         // ハーフを読んでからこの時間(ms)は、ブレーキを HALF_SOFT_MOTOR までにする(クロスの読み直しを待つ間)
+#define HALF_SOFT_MOTOR 0       // そのあいだの出力の下限(%)。0 = 逆転しない
+#define FRAME_BAD_AVG 45        // 白く飛んだコマとみなす: 行の平均が地面の明るさよりこれ以上明るく、
+#define FRAME_BAD_MAX 245       // 一番明るいところがこれ未満(線が白く光っていない)
 #define HALF_TO_CROSS_N_MIN 95
 #define HALF_TO_CROSS_OPP_MIN 26
 // レーンチェンジ(53〜55)で検出の行・中心線の行・偏差の行を手前に下げる行数
@@ -227,7 +252,8 @@
 // 位置だけだと線が画面を横切り切るまで反対へ切らず、端に張り付いてから逆へ大きく振れた(実車 data0187: +72 → -65 → +73)
 #define LANE_LOCK_D 0.6f          // 1 フレームの線の動きに掛けるゲイン(レーン後)
 #define LANE_LOCK_D_MAX 30        // 線の動きの上限(乗り換えたときの跳びを抑える)
-#define LANE_LOCK_HANDLE_LIM 20   // レーン後に線を追うときの舵の上限
+#define LANE_LOCK_HANDLE_LIM 16   // レーン後に線を追うときの舵の上限。20 では右レーンのあと、画面の右端(+69)に入ってきた線へ舵 18 で切り、
+                                  // 線が 80ms で真ん中を通り越して -20 で切り返し、ずれ 76〜79(画面の端)まで振られた(data0342)ので 16 にした
 // 通常トレースに D(偏差の動きで早めに戻す)を足す。P(0.242)はそのまま。速くすると P だけでは戻しが遅れ、
 // カーブの出口で振れて線を見失った(実車 data0199, 0200)。レーン後の追い方に D を足したら振れが減った(data0188)
 // 遠くを見る項。近く(23 行目)だけだとカーブに入ってから舵を切るので、速くすると外へふくらんだ。遠くの偏差を足して早めに切る
@@ -247,8 +273,13 @@
 // 同じカーブでも曲がり切れたり外れたりした(実車 data0199, 0200, 0208)。直線(偏差が小さい)では上限 92 のまま速く走る
 // 上限 = CURVE_TOP - CURVE_K × |偏差|。偏差が増えたらすぐ下げ、減ったら CURVE_RELEASE ずつゆっくり戻す
 #define CURVE_TOP 99.0f
-#define CURVE_K 0.15f             // 0.4 では 1 周 2 秒遅くなり、正確さも変わらなかった(data0209)。極端に曲がったときだけ下げる
-#define CURVE_MIN 82.0f
+#define CURVE_K 0.05f             // 0.4 では 1 周 2 秒遅くなり、正確さも変わらなかった(data0209)。極端に曲がったときだけ下げる。
+                                  // data0346 はカーブの 57% でこの出力の上限に張り付き、エンコーダのカーブの上限(41/33)に届いたのは 11% だけだったので、
+                                  // 0.15 → 0.10、下限 82 → 88 にした(速すぎるときはエンコーダのカーブの上限で止める)
+                                  // data0347 でもカーブの 61% でこの上限に張り付いた(出力 89)ので、0.10 → 0.05、下限 88 → 92 にした
+                                  // data0348(約 24.3 秒)でもカーブの 47% で張り付いたので、0.05 → 0.03、下限 92 → 96 にした
+                                  // 0.03 / 96、速さの上限 43 / 35 では右クランク後の 2 つ目の S 字に落ちた(data0382, 0354)ので、24.3 秒の版(lv4t)の 0.05 / 92、41 / 33 に戻した
+#define CURVE_MIN 92.0f
 #define CURVE_RELEASE 0.03f       // 1ms に戻す出力(%)
 // 通常トレース中もセンターラインを 1 本追い続け、線が 2 本映って真ん中に線がない(センターラインと縁の間に入り込んだ)ときは、
 // 追っている線に向けて舵を切る。偏差は 2 本の真ん中を指して舵が 0 になり、ずれたまま走ってクロスやハーフを読み違えた
@@ -336,6 +367,14 @@
 #define HALF_DARK_MAX 20 // ハーフの反対側の上限。S 字で縁の線が映ったコマ(左 22・右 24: data0256)はこれで外す。本物のハーフの反対側は 3〜19
 #define HALF_C_LIT_MIN 26 // 中心線基準でハーフとみなす光った側の下限
 #define HALF_C_DARK_MAX 15 // 中心線基準でハーフとみなす反対側の上限
+#define HALF_WEAK_N_MIN 60   // 行全体が HALF_N_MIN に届かなくても、これ以上で下の条件がそろえばハーフ(速くて 1 コマしか映らなかったとき)
+#define HALF_WEAK_N8_MIN 80  // そのとき 8 行の数もこれ以上
+#define HALF_WEAK2_N8_MIN 85 // 8 行の数がこれ以上なら、光った側が HALF_LINE_MIN でもハーフ(data0392 の左ハーフ: 8 行 91)
+#define HALF8_N8_MIN 100     // 8 行の最大で数えたハーフ: 8 行の数がこれ以上(ふだんの直線は 35〜50、ハーフは 100〜110)
+#define HALF8_LIT 27         // 光った側(中心線の片側、8 行の最大)の下限。片側の幅は 29
+#define HALF8_DARK 15        // 反対側の上限(中心線の半分の幅が 6〜11 入る)
+#define HALF_WEAK_LIT 27     // 光った側の下限(はっきり光っている)
+#define HALF_WEAK_DARK 3     // 反対側の上限(ほぼ真っ暗)
 // 52 で手前の行の左右がどちらもこれ以上、かつ検出の行の画素数が下の値以上なら、クロスとして扱う
 // (実車 data0123: 左クランクのクロスが 右だけ映って右ハーフ扱いになった。本物のハーフでは検出の行の画素数は 40 台)
 #define CROSS_NEAR_P52_MIN 26
@@ -431,6 +470,13 @@
 // 右クランク後の S 字はずれ 70 以上のまま速さ 33〜36 で入って外へ出た(data0294〜0297)
 #define ENC_VALID_MIN 4          // エンコーダがこれ未満を読んだら数え損ねとみなす
 #define ENC_HOLD_MS 500          // 数え損ねのとき、直前の値を使い続ける最長の時間(ms。これより長く 0 なら本当に止まったとみる)
+// エンコーダの値に掛ける倍率。エンコーダの輪ゴムを新しくしたら多めに数えるようになった(同じ区間で 15,100 カウント)。
+// この版で 24.17 秒を出したとき(data0351、前の輪ゴム)は 12,700、24.3 秒の data0348 は 14,100 だった。
+// その間の 13,300 くらいの数え方にそろえるため 13,300 ÷ 15,100 = 0.88。小さくすると速く(0.84 で data0351 と同じ)、大きくすると遅くなる。
+// 輪ゴムを替えたら、同じ区間のカウント数を測って合わせ直す
+// 0.88 では直線が速すぎてクロスに速さ 41 で入り、ブレーキで前のめりになってカメラに線が映らず、右クランクを曲がりきれなかった(data0373)。
+// 24.3 秒で安定していた data0348 と同じ数え方(14,100 ÷ 15,100)の 0.93 にした
+#define ENC_SCALE 0.93f
 
 //------------------------------------------------------------------//
 // Constructor
@@ -575,6 +621,8 @@ volatile bool thInit = false, thHold = false;
 volatile float trackMax = 255, trackLo = 120;
 volatile int thHoldCnt = 0;
 volatile int logThreshold = 0;
+volatile bool frameBad = false; // カメラの映像が白く飛んだコマ(クランクの判定に使わない)
+volatile int logLeftCount8 = 0, logRightCount8 = 0; // 8 行の最大で数えた中心線の左右(ハーフの判定に使う)
 volatile int logLineRef = 0, logLeftCountC = 0, logRightCountC = 0, logBrightTotal8 = 0; // 新しい数え方(ログだけ)
 volatile int lineRefX = 0; // ハーフを数える行で追っている中心線の位置
 volatile int logLeftCount = 0, logRightCount = 0, logBrightTotal = 0; // ログ専用(検出に使った左右の明るい画素数、行全体の明るい画素数)
@@ -599,6 +647,7 @@ volatile bool lineflag_right = false;
 volatile bool lineflag_cross = false;
 
 volatile signed int allDeviation[IMAGE_HEIGHT];
+volatile int devAbsPrev3 = 0;               // 直前 HALF_CURVE_FRAMES フレームの deviationMedian23 の大きさの最大(カーブ中の偽ハーフを捨てる)
 volatile signed int deviationMedian23 = 0; // 通常トレースの舵に使う、23 行目の偏差の直近 3 フレームの中央値
 volatile float curveCap = 92.0f;   // カーブの曲がり具合で決めた出力の上限
 volatile signed int deviationMedianFar = 0; // 遠くの行(TRACE_FAR_ROW)の偏差の直近 3 フレームの中央値
@@ -1368,11 +1417,48 @@ void traceCheckMarks(void)
                 lineflag_right = true;
             }
         }
+        // 速いとハーフが 4 行にかかるのが 1 コマだけになり、行全体の数が HALF_N_MIN に届かないことがある(data0340: 行全体 68・左 28・右 0)。
+        // 8 行の数も多く、片側だけがはっきり光っていて(画面の中央基準でも中心線基準でも)反対側がほぼ真っ暗なら、ハーフとみなす。
+        // data0260〜0340 で、この条件に当てはまったのは data0340 の読み損ねた 1 コマだけ
+        if (!lineflag_cross && !lineflag_left && !lineflag_right && logBrightTotal >= HALF_WEAK_N_MIN && logBrightTotal8 >= HALF_WEAK_N8_MIN)
+        {
+            if (logLeftCount >= HALF_WEAK_LIT && logRightCount <= HALF_WEAK_DARK && logLeftCountC >= HALF_C_LIT_MIN && logRightCountC <= HALF_C_DARK_MAX)
+                lineflag_left = true;
+            else if (logRightCount >= HALF_WEAK_LIT && logLeftCount <= HALF_WEAK_DARK && logRightCountC >= HALF_C_LIT_MIN && logLeftCountC <= HALF_C_DARK_MAX)
+                lineflag_right = true;
+        }
+        // 8 行の数がもう少し多ければ、光った側が HALF_LINE_MIN(23)でもハーフとみなす。
+        // data0392: 右クランク後の左ハーフが速さ 39 で 1 コマだけ(行全体 74・8 行 91・左 24・右 0・中心線基準 左 29・右 11)映り、読まずに落ちた。
+        // data0260〜0392 でこの条件に当たったのは、読み損ねた本物の左ハーフ 2 コマ(data0340, 0392)だけ
+        if (!lineflag_cross && !lineflag_left && !lineflag_right && logBrightTotal >= HALF_WEAK_N_MIN && logBrightTotal8 >= HALF_WEAK2_N8_MIN)
+        {
+            if (logLeftCount >= HALF_LINE_MIN && logRightCount <= HALF_WEAK_DARK && logLeftCountC >= HALF_C_LIT_MIN && logRightCountC <= HALF_C_DARK_MAX)
+                lineflag_left = true;
+            else if (logRightCount >= HALF_LINE_MIN && logLeftCount <= HALF_WEAK_DARK && logRightCountC >= HALF_C_LIT_MIN && logLeftCountC <= HALF_C_DARK_MAX)
+                lineflag_right = true;
+        }
+        // 8 行の最大で中心線の左右を数えて、片側だけが埋まっていればハーフ。
+        // data0398: 右クランク後の左ハーフ(速さ 38)が 2 コマとも 4 行の帯に半分しかかからず(左 13 → 21・右 10 → 12)、8 行の数は 105・107 あったのに読めずに落ちた
+        if (!lineflag_cross && !lineflag_left && !lineflag_right && logBrightTotal >= HALF_WEAK_N_MIN && logBrightTotal8 >= HALF8_N8_MIN)
+        {
+            if (logLeftCount8 >= HALF8_LIT && logRightCount8 <= HALF8_DARK)
+                lineflag_left = true;
+            else if (logRightCount8 >= HALF8_LIT && logLeftCount8 <= HALF8_DARK)
+                lineflag_right = true;
+        }
         // 8 行で数えた行全体がクロスと同じくらい多ければ、片側だけ光って見えてもクロスにする。
         // data0255 は右クランク手前のクロスを右ハーフ(左 3・右 29、8 行で 156)と読み、レーンチェンジして落ちた
         if (!lineflag_cross && (lineflag_left || lineflag_right) && logBrightTotal8 >= CROSS_N8_MIN)
         {
             lineflag_cross = true;
+            lineflag_left = false;
+            lineflag_right = false;
+        }
+        // カーブで大きくずれている最中のハーフは捨てる。本物のハーフは直線にあり、直前 3 フレームのずれは最大でも 39(data0309)。
+        // 右クランク後の S 字で、となりのコースの線が映ってハーフと読み、レーンチェンジして落ちた 5 件(data0266, 0297, 0302, 0381, 0390)は
+        // どれも 43 以上だった
+        if (!lineflag_cross && (lineflag_left || lineflag_right) && devAbsPrev3 >= HALF_CURVE_DEV)
+        {
             lineflag_left = false;
             lineflag_right = false;
         }
@@ -1432,10 +1518,10 @@ void traceSpeed(void)
         float encRaw = (float)encoder.getCnt();
         static float encGood = 0.0f;
         static int encBadMs = 0;
-        float encNow = encRaw;
+        float encNow = encRaw * ENC_SCALE; // 新しい輪ゴムの数え方を、24 秒台で走ったときの数え方にそろえる
         if (encRaw >= ENC_VALID_MIN)
         {
-            encGood = encRaw;
+            encGood = encRaw * ENC_SCALE;
             encBadMs = 0;
         }
         else if (encBadMs < ENC_HOLD_MS)
@@ -1527,6 +1613,13 @@ void traceSpeed(void)
             zoneCap = ZONE_RLANE_CURVE_MOTOR;
         else if (zoneKind == 2 && cnt1 < ZONE_LANE_FROM_MS)
             zoneCap = ZONE_LLANE_CLIMB_MOTOR;
+        // 区間の出力の上限をまとめて ZONE_CAP_ADD だけ上げる(レーンチェンジから戻った直後は上げない)
+        if (zoneCap < 100.0f && !((zoneKind == 2 || zoneKind == 4) && cnt1 < ZONE_RECOVER_MS))
+        {
+            zoneCap += ZONE_CAP_ADD;
+            if (zoneCap > 100.0f)
+                zoneCap = 100.0f;
+        }
         // レーンチェンジから戻った直後(ZONE_RECOVER_MS)は引き上げない。引き上げると出力が 81〜84 → 90〜96 になり、
         // 線が見えない時間が長くなって(82〜133ms → 161ms)、右レーンのあと奥の結束バンド側へふくらんだ(data0326〜0331: ずれ 70 以上が 15 回中 8 回)
         if (zoneCap < 100.0f && !((zoneKind == 2 || zoneKind == 4) && cnt1 < ZONE_RECOVER_MS))
@@ -1626,7 +1719,14 @@ int traceSteer(void)
     else if (traceTrap && abs(deviationMedian23) < TRACE_TRAP_DEV_MAX && abs(traceTrackX) >= TRACE_TRAP_FAR)
         myHandleVal = (int)(-traceTrackX * TRACE_TRAP_GAIN);
     else
+    {
         myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : TRACE_P * nearScale) + deviationMedianFar * TRACE_FAR_K * farScale + deviationD23 * TRACE_D * dScale;
+        // ずれが大きいとき(きついカーブで外へふくらみかけたとき)だけ、超えた分に比例して舵を足す。小さいずれ(直線)は今までどおり。
+        // 右クランク後の S 字で、ずれ 50〜70 になっても舵が 10〜18 しか切れず、線が画面の外へ出て落ちた(data0383)
+        int bigDev = abs(deviationMedian23);
+        if (bigDev > TRACE_BIG_FROM)
+            myHandleVal += (int)((deviationMedian23 > 0 ? 1.0f : -1.0f) * (bigDev - TRACE_BIG_FROM) * TRACE_BIG_K);
+    }
     // 線が画面の端から外へ消えたとき(偏差が大きかった直後に 0 になった)は、消えた側へ LOST_STEER まで切り続ける(最長 LOST_MS)。
     // 右クランク後の 1 つ目の S 字で、偏差 ±70 のあと線が見えなくなり、舵 13〜16 のまま戻れず外へ出た(data0294, 0295, 0296)
     {
@@ -1769,7 +1869,7 @@ void intTimer(void)
             log_data[log_no].dev23 = deviationMedian23;
             log_data[log_no].zone = zoneKind;
             log_data[log_no].laneH = (pattern == 11) ? deviationMedianFar * 10 : (int)(laneTurnHandle * 10.0f);
-            log_data[log_no].lineRef = logLineRef;
+            log_data[log_no].lineRef = logLeftCount8 * 100 + logRightCount8; // 列の名前は lineRef のまま。左8×100+右8
             log_data[log_no].cntLc = logLeftCountC;
             log_data[log_no].cntRc = logRightCountC;
             log_data[log_no].brightN8 = logBrightTotal8;
@@ -2020,7 +2120,7 @@ void intTimer(void)
             encoder.clear();
             break;
         }
-        else if (encoder.getTotalCount() >= 700 || cnt1 >= CRANK_SEARCH_MAX_MS)
+        else if (encoder.getTotalCount() * ENC_SCALE >= 700 || cnt1 >= CRANK_SEARCH_MAX_MS) // 探す距離の上限も、前の輪ゴムの数え方で 700
         {
             pattern = 11;
         }
@@ -2084,6 +2184,11 @@ void intTimer(void)
         // 速ければ、そのぶん出力を下げる。旋回は決まった時間なので、入る速さがそろえば毎回同じだけ寄る
         {
             int mp = crankApproachMotor(40, LANE_APPROACH_ENC);
+            // ハーフを読んだ直後(HALF_SOFT_MS)は、クロスに読み直されるかもしれないので全力の逆転はかけない。
+            // 右クランクのクロスを最初の 1 コマだけハーフと読み、速さ 41 から -40 の逆転のあとクランクのブレーキも重なって車が前のめりになり、
+            // カメラに線が映らなくなってクランクを曲がれなかった(data0363, 0373, 0374。最初からクロスと読んだ 0348・0356・0358 は曲がれた)
+            if (cnt1 < HALF_SOFT_MS && mp < HALF_SOFT_MOTOR)
+                mp = HALF_SOFT_MOTOR;
             motor(mp, mp);
         }
         myHandleVal = allDeviation[28 + LANE_ROW_DOWN] * LANE_GAIN_52; // 偏差の行も近くにする。近くを見ているのでゲインを下げた(先輩のアドバイス。元 0.32)
@@ -2329,6 +2434,7 @@ int crankApproachMotor(int base, int target)
         encGoodA = e;
     else
         e = encGoodA;
+    e = (int)(e * ENC_SCALE + 0.5f); // 新しい輪ゴムの数え方を、24 秒台で走ったときの数え方にそろえる
     int m = base;
     if (e > target)
         m = base - (e - target) * CRANK_APPROACH_K;
@@ -2878,6 +2984,15 @@ void createLineFlag(int rowNum)
        brightnessThreshold = (int)thr;
    }
    logThreshold = brightnessThreshold;
+    // 白く飛んだコマ: 行の平均が地面より FRAME_BAD_AVG 以上明るいのに、一番明るいところが FRAME_BAD_MAX に届かない(線が白く光っていない)。
+    // 右クランクの手前の白いクロスを通ると、カメラの明るさの自動調整が振れて、0.3 秒くらい画面全体が灰色になり、線と地面の差がなくなった
+    // (data0373, 0374, 0378, 0379)。完走した回(0303, 0307, 0348, 0375, 0377)では 0〜0.2% のコマしか当てはまらない
+    {
+        int rowSum = 0;
+        for (int x = 0; x < IMAGE_WIDTH; x++)
+            rowSum += imageData[x];
+        frameBad = (pattern > 4) && ((float)rowSum / IMAGE_WIDTH > trackLo + FRAME_BAD_AVG) && (maxBrightness < FRAME_BAD_MAX);
+    }
     for (int y = rowNum; y < rowNum + 4; y++)
     {
         for (int x = 0; x < IMAGE_WIDTH; x++)
@@ -3014,7 +3129,7 @@ void createLineFlag(int rowNum)
         }
     }
     // クランク中は、曲がった側の端から入ってくる新しい線の位置を見て、回し終わりを決める
-    if ((pattern == 31 || pattern == 41) && cnt1 >= CRANK_END_FROM_MS)
+    if ((pattern == 31 || pattern == 41) && cnt1 >= CRANK_END_FROM_MS && !frameBad) // 白く飛んだコマは使わない
     {
         int minC = 999;
         int maxC = -999;
@@ -3242,7 +3357,8 @@ void createLineFlag(int rowNum)
     }
     // 2. 8 行ぶんの最大で行全体を数える。車が斜めを向くと、横線のハーフは画面で斜めに映り、4 行の帯からはみ出す
     {
-        int n8 = 0;
+        int n8 = 0, l8 = 0, r8 = 0;
+        int ref = IMAGE_CENTER + lineRefX;
         for (int x = 0; x < IMAGE_WIDTH; x++)
         {
             int m = 0;
@@ -3253,9 +3369,18 @@ void createLineFlag(int rowNum)
                     m = v;
             }
             if (m > brightnessThreshold)
+            {
                 n8++;
+                // 中心線を基準にした左右(8 行の最大)。ハーフが 4 行の帯に半分しかかからなかったコマでも、8 行なら光った側が埋まる
+                if (x >= ref - crosslineWidth / 2 && x < ref)
+                    l8++;
+                else if (x >= ref && x < ref + crosslineWidth / 2)
+                    r8++;
+            }
         }
         logBrightTotal8 = n8;
+        logLeftCount8 = l8;
+        logRightCount8 = r8;
     }
     logLeftCount = leftCount; // ログ用
     logRightCount = rightCount;
@@ -3294,6 +3419,16 @@ void createLineFlag(int rowNum)
     else
     {
         lineflag_cross = false;
+    }
+    // クロスのあと・クランクを探しているあいだ(22, 23)は、白く飛んだコマで線を見つけたことにしない(クランクの向きを読み違えないため)
+    if (frameBad && (pattern == 22 || pattern == 23))
+    {
+        lineflag_left = false;
+        lineflag_right = false;
+        lineflag_cross = false;
+        logLeftCount = 0;
+        logRightCount = 0;
+        logBrightTotal = 0;
     }
    
 
@@ -3707,6 +3842,17 @@ void edgeTracerArrey(void)//偏差(allDivisionを作成する関数
             if (dd < -TRACE_D_MAX)
                 dd = -TRACE_D_MAX;
             deviationD23 = dd;
+        }
+        {
+            static int medAbs[HALF_CURVE_FRAMES] = {0};
+            static int medPos = 0;
+            int mx = 0;
+            for (int i = 0; i < HALF_CURVE_FRAMES; i++)
+                if (medAbs[i] > mx)
+                    mx = medAbs[i];
+            devAbsPrev3 = mx; // 今のフレームより前の HALF_CURVE_FRAMES フレーム
+            medAbs[medPos] = (median < 0) ? -median : median;
+            medPos = (medPos + 1) % HALF_CURVE_FRAMES;
         }
         deviationMedian23 = median;
     }
