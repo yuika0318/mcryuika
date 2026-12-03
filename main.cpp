@@ -51,6 +51,9 @@
                                 //   電池が冷たいと、同じ値でも 1 周 0.5 秒くらい遅い
 #define SPD_MOTOR_MAX 99        // 【いじってよい】出力の上限(%)。安全版 92、最速版 99。充電したての電池で速すぎるときは 92〜95 に下げる
 #define SPD_MOTOR_MIN 50        // 【基本いじらない】出力の下限(%)。下げると上り坂で止まりそうになる
+#define DOWNHILL_OVER 2.0f      // 【いじってよい】速さがブレーキの速さ(カーブではカーブの上限)をこれ以上こえたら、出力の下限を下げて強くブレーキする
+#define DOWNHILL_MOTOR_MIN 20.0f // 【安定版】下り坂の出力の下限(%)。0 = 惰性。逆転はしない
+#define SPD_DOWNHILL_BACK 0.2f  // 速さが戻ったあと、出力を下限 50 へ戻す速さ(1ms あたり %)
 // 電池補正: 直線で「速さ ÷ 出力」を測って電池の強さを見る(元気な電池 0.35〜0.36、data0316 の弱った電池 0.295)。
 // 電池が弱いときだけ、区間の出力の上限・カーブの出力の上限・上り坂の出力の上限を、弱ったぶんだけ引き上げる。
 // 上限が出力で決まっていたので、電池が弱いと上限に張り付いて遅かった(data0316: 出力 85〜89 で速さ 25.7、元気な 0285 は 31.5。1 周 27.6 秒)。
@@ -351,6 +354,8 @@
 #define CRANK_CAND_L_MIN 18
 #define CRANK_CAND_R_MAX 8
 #define CRANK_CAND_WAIT_MS 20
+#define CRANK_BASE_N_MAX 60    // 行全体がこれ未満のコマ(横線が映っていない)で、左右の光り方の基準を作る
+#define CRANK_BOTH_DIFF 6      // 左右とも光ったとき、基準からの増え方がこれ以上ちがう側をクランクの向きにする
 // 線の明るさの平均の下限(これ以下には下げない)
 #define TH_ALPHA 0.05f      // 線・地面の明るさの移動平均の係数(1 フレームごと。時定数 約 0.3s)
 #define TH_DARK_DROP 0.6f   // 最大輝度がこの倍率より急に下がったフレームは、平均を更新せず前の値を使う
@@ -628,6 +633,9 @@ volatile bool crankNewSeen = false;  // クランク中に新しい線が曲が�
 volatile bool crankEndReady = false; // 新しい線が真ん中寄りまで来た(回すのをやめてよい)
 volatile float laneTurnHandle = 0.0f; // 実際に切る舵(補正後)
 volatile int lanePos[4] = {0, 0, 0, 0}; // 52・53 の線の位置(新しい順。画像の中心から、右が正)
+volatile int crankForce = 0;  // クランクの向きを基準から決めたとき(1: 右、-1: 左、0: いつもの判定)
+volatile bool crankWait = false; // 左右とも光って差がはっきりしないので、次のコマを待つ
+volatile float crankBaseL = -1.0f, crankBaseR = 0.0f; // クランクを探しているあいだの、左右の光り方の基準
 volatile int crankCandTime = -1; // 23 で左クランクの候補を見つけた時刻(cnt1)。-1 はなし
 volatile int laneCutMax = LANE_CUT_MAX_LEFT; // 53 で曲げ始めるまでの最長の待ち時間(ms)
 volatile int laneTurnDelay = LANE_TURN_DELAY_LEFT; // 切れ目を読んでから曲げるまで(ms)
@@ -1503,8 +1511,14 @@ void traceSpeed(void)
         {
             spdMotor -= (encNow - spdBrake) * SPD_BRAKE_RATE * ((spdCap < 999.0f) ? SPD_CAP_BRAKE_MUL : 1.0f);
         }
-        if (spdMotor < SPD_MOTOR_MIN)
-            spdMotor = SPD_MOTOR_MIN;
+        // 下り坂: ブレーキの速さを DOWNHILL_OVER 以上こえているときは、出力の下限を DOWNHILL_MOTOR_MIN まで下げる。
+        // 下限 50 のままだと、下り坂で速さが上がり、坂の下のカーブで外へ出た(安定版 data0389、12/3 data0033: 出力 99 のまま速さ 31 → 41)。
+        // カーブでもカーブの上限をこえていれば同じように効く。上り坂では速さが目標より遅いので入らない
+        float motorMin = (encNow > spdBrake + DOWNHILL_OVER) ? DOWNHILL_MOTOR_MIN : SPD_MOTOR_MIN;
+        if (spdMotor < motorMin)
+            spdMotor = motorMin;
+        if (spdMotor < SPD_MOTOR_MIN && encNow <= spdBrake)
+            spdMotor += SPD_DOWNHILL_BACK; // 速さが戻ったら下限 50 まで少しずつ戻す
         if (spdMotor > SPD_MOTOR_MAX)
             spdMotor = SPD_MOTOR_MAX;
         // 電池の強さ(直線の 速さ ÷ 出力)を測って、上限をどれだけ引き上げるか(battComp)を決める
@@ -1550,8 +1564,8 @@ void traceSpeed(void)
             if (zoneMotor > spdMotor)
                 zoneMotor = spdMotor;
             zoneMotor -= ZONE_BRAKE_RATE;
-            if (zoneMotor < ZONE_BRAKE_MIN)
-                zoneMotor = ZONE_BRAKE_MIN;
+            if (zoneMotor < ((spdMotor < ZONE_BRAKE_MIN) ? spdMotor : ZONE_BRAKE_MIN))
+                zoneMotor = (spdMotor < ZONE_BRAKE_MIN) ? spdMotor : ZONE_BRAKE_MIN; // 下り坂で spdMotor が 50 より下がったときは、そこまで下げてよい
         }
         motorSpeed = (int)((spdMotor < zoneMotor) ? spdMotor : zoneMotor);
         {
@@ -1976,6 +1990,7 @@ void intTimer(void)
             motor(60, 60);
             pattern = 23;
             crankCandTime = -1;
+            crankBaseL = -1.0f; // 左右の光り方の基準(下で最初のコマから作る)
             cnt1 = 0;
             encoder.clear();
         }
@@ -1988,8 +2003,40 @@ void intTimer(void)
         {
             crankCandTime = cnt1;
         }
-        if (lineflag_left || (logLeftCount >= CRANK_LINE_MIN && !lineflag_right) ||
-            (crankCandTime >= 0 && cnt1 - crankCandTime >= CRANK_CAND_WAIT_MS && !lineflag_right && logRightCount < CRANK_LINE_MIN))
+        // 左右とも光ったときは、探し始めてからの左右の光り方(基準)と比べて、増えた側をクランクの向きにする。
+        // 右レーンのあとで車が線の右にずれると、センターラインが左の窓に入って左がふだんから 16〜24 光り、
+        // 右クランクの横線で左右とも 29 になったとき、左を先に見る決まりで左クランクと読んで落ちた(data0014 12/1、ほかに data0318。12/3 data0032 もこの形)。
+        // 過去のクランク 441 回のうち、左右とも光ったまま左と決めた 17 回は、すべて曲がれていなかった。差がはっきりしないときは決めずに次のコマを待つ
+        if (logBrightTotal < CRANK_BASE_N_MAX)
+        {
+            if (crankBaseL < 0.0f)
+            {
+                crankBaseL = logLeftCount;
+                crankBaseR = logRightCount;
+            }
+            else
+            {
+                crankBaseL += (logLeftCount - crankBaseL) * 0.3f;
+                crankBaseR += (logRightCount - crankBaseR) * 0.3f;
+            }
+        }
+        crankForce = 0; // 1: 右、-1: 左、0: いつもの判定
+        crankWait = false;
+        if ((lineflag_left && lineflag_right) || (logLeftCount >= CRANK_LINE_MIN && logRightCount >= CRANK_LINE_MIN))
+        {
+            float bl = (crankBaseL < 0.0f) ? 0.0f : crankBaseL;
+            float br = (crankBaseL < 0.0f) ? 0.0f : crankBaseR;
+            float dl = logLeftCount - bl;
+            float dr = logRightCount - br;
+            if (dr - dl >= CRANK_BOTH_DIFF)
+                crankForce = 1;
+            else if (dl - dr >= CRANK_BOTH_DIFF)
+                crankForce = -1;
+            else
+                crankWait = true;
+        }
+        if (!crankWait && (crankForce == -1 || (crankForce == 0 && (lineflag_left || (logLeftCount >= CRANK_LINE_MIN && !lineflag_right) ||
+            (crankCandTime >= 0 && cnt1 - crankCandTime >= CRANK_CAND_WAIT_MS && !lineflag_right && logRightCount < CRANK_LINE_MIN)))))
         {
             // while (1) {
             //     motor(0, 0);
@@ -2009,7 +2056,7 @@ void intTimer(void)
             encoder.clear();
             break;
         }
-        if (lineflag_right || (logRightCount >= CRANK_LINE_MIN && !lineflag_left))
+        if (!crankWait && (crankForce == 1 || (crankForce == 0 && (lineflag_right || (logRightCount >= CRANK_LINE_MIN && !lineflag_left)))))
         {
 
             // 右クランクと判断
