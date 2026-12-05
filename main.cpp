@@ -94,6 +94,8 @@
 // 練習コースの右クランク後の S 字(R450 の連続)は、遠くのずれが 60〜75 になる
 #define CURVE_SPD_FROM 40       // 【いじってよい】遠くのずれがこれより大きいと減速し始める。ゆるいカーブでも落ちるなら 35 に下げる
 #define CURVE_SPD_TO 75         // 【基本いじらない】遠くのずれがこれ以上で、上限がいちばん低くなる(画面の端がだいたい 75〜80)
+#define ZONE_CRANK_SPD 31.0f    // 【いじってよい】右クランクを出たあとの S 字の速さの上限
+#define ZONE_CRANK_SPD_MS 3000  // 右クランクを出てから何 ms のあいだ上限をかけるか
 #define CURVE_SPD_HI 42.0f      // 【いじってよい】ゆるめのカーブの速さの上限
 #define CURVE_SPD_LO 34.0f      // 【いじってよい】きついカーブ(R450 など)の速さの上限。安全版はこの S 字を 27〜31 で通って完走している。
                                 //   12/2: 41/33 → 42/34。カーブで上限をこえたら強くブレーキするようにした版(lv4u14c)が 1 周 24.42 秒・カーブのずれ最大 36〜68 で走れたので、1 ずつ上げる。
@@ -204,6 +206,7 @@
 #define FRAME_BAD_MAX 245       // 一番明るいところがこれ未満(線が白く光っていない)
 #define HALF_TO_CROSS_N_MIN 95
 #define HALF_TO_CROSS_OPP_MIN 26
+#define HALF_TO_CROSS_RISE 3 // 反対側がハーフのコマからこれ以上増えたら、クロスが 2 コマに分かれて映ったとみなす
 // レーンチェンジ(53〜55)で検出の行・中心線の行・偏差の行を手前に下げる行数
 #define LANE_ROW_DOWN 3 // 0 にすると右レーンが曲げすぎた(data0058, 0061)ので 3 に戻す
 // レーンチェンジの旋回(55)で、センターラインが見えても復帰してよくなる最短時間(ms)
@@ -695,6 +698,7 @@ volatile float crankBaseL = -1.0f, crankBaseR = 0.0f; // クランクを探し�
 volatile int crankCandTime = -1; // 23 で左クランクの候補を見つけた時刻(cnt1)。-1 はなし
 volatile int laneCutMax = LANE_CUT_MAX_LEFT; // 53 で曲げ始めるまでの最長の待ち時間(ms)
 volatile int laneTurnDelay = LANE_TURN_DELAY_LEFT; // 切れ目を読んでから曲げるまで(ms)
+volatile int halfOppStart = 0; // ハーフを読んだコマの反対側の光り方(ハーフ→クロスの直しで、増えたかを見る)
 volatile int laneCutSeen = -1; // 53 で切れ目を読んだ時刻(ms)。-1 は未読
 volatile int laneMaxMs = LANE_MAX_MS_LEFT; // 55 の旋回の最長の時間(ms)
 
@@ -1490,6 +1494,7 @@ void traceCheckMarks(void)
         {
             encoder.clear();
             pattern = 51;
+            halfOppStart = logLeftCount; // 右ハーフの反対側(左)
             laneStraightMotorPower = 80;
             laneDistance = 125;
 
@@ -1507,6 +1512,7 @@ void traceCheckMarks(void)
         {
             encoder.clear();
             pattern = 51;
+            halfOppStart = logRightCount; // 左ハーフの反対側(右)
             laneStraightMotorPower = 80;
             laneDistance = 140;
 
@@ -1587,6 +1593,10 @@ void traceSpeed(void)
             }
             spdCap = (spdCap >= 999.0f && capSmooth >= CURVE_SPD_HI) ? 999.0f : capSmooth;
         }
+        // 右クランクを出てすぐの S 字は、速さの上限を ZONE_CRANK_SPD にする(ZONE_CRANK_SPD_MS のあいだ)。
+        // 12/5 data0047: 右クランク後の S 字を速さ 33〜35・出力 99 で通り、ずれが ±60 まで振れて落ちた(通れた 12/3 data0036 は 30〜35)
+        if (zoneKind == 1 && cnt1 < ZONE_CRANK_SPD_MS && spdCap > ZONE_CRANK_SPD)
+            spdCap = ZONE_CRANK_SPD;
         float spdTarget = SPD_TARGET_ENC;
         if (spdTarget > spdCap - 1.0f)
             spdTarget = spdCap - 1.0f;
@@ -2277,7 +2287,11 @@ void intTimer(void)
         // ただし、ハーフを読んで 36ms 以内に反対側が強く光ったら(反対側 26 以上・行全体 95 以上)、クロスが 2 コマに分かれて映ったとみなす。
         // 速いとクロスの右と左が別のコマに映り、最初のコマだけでハーフと読んでレーンチェンジして落ちた(実車 data0226, 0228)。
         // data0100〜0228 の 41 回この形になり、39 回は本物のクロス(今の処理でクロスにできていた)、残り 2 回が落ちた回で、本物のハーフは 0 回
-        if (cnt1 <= HALF_TO_CROSS_MS && logBrightTotal >= HALF_TO_CROSS_N_MIN && ((laneHandleVal < 0) ? logLeftCount : logRightCount) >= HALF_TO_CROSS_OPP_MIN)
+        // 12/6: 反対側がハーフを読んだコマより HALF_TO_CROSS_RISE 以上増えたときだけ。
+        // data0060 12/5: 車が線の右を走って中心線が左の窓に入り(左 22〜25)、右ハーフのコマで左 27・行全体 95 になった。
+        // 同じコマでハーフと読んだあと、この直しがそのコマのまま「反対側も光った」とクロスに直し、レーンチェンジせずに落ちた
+        if (cnt1 <= HALF_TO_CROSS_MS && logBrightTotal >= HALF_TO_CROSS_N_MIN && ((laneHandleVal < 0) ? logLeftCount : logRightCount) >= HALF_TO_CROSS_OPP_MIN &&
+            ((laneHandleVal < 0) ? logLeftCount : logRightCount) - halfOppStart >= HALF_TO_CROSS_RISE)
         {
             pattern = 22;
             break;
