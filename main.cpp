@@ -1688,7 +1688,8 @@ void traceSpeed(void)
             float target = CURVE_TOP - CURVE_K * curveDev;
             if (target < CURVE_MIN)
                 target = CURVE_MIN;
-            target *= battComp; // 電池が弱いときはカーブの出力の上限も引き上げる
+            // 12/5: カーブの出力の上限には電池の補正(battComp)を掛けない。battComp はエンコーダの速さ÷出力で決まり、
+            // エンコーダが少なく数えると「電池が弱い」と思って上限を最大 1.15 倍に上げてしまう(76 → 87)
             if (target > 100.0f)
                 target = 100.0f;
             if (target < curveCap)
