@@ -130,6 +130,27 @@
 // data0065: 同じカーブで舵 +18〜+27 → 0〜-12 を 0.35 秒ごとにくり返して振れた。遠くのずれは 1 コマで -42 → +7 → -77 と跳んでいた
 #define TRACE_BIG_K 0.08f       // 【いじってよい】超えたずれ 1 につき足す舵。0 にすると前と同じ。ずれ 60 なら +3。
                                 //   まだカーブで外へ出るなら 0.15、カーブの中でガタガタ揺れるなら 0.05
+// 12/12 lv4u15a: 「ずれ(偏差)が一定以上になったら切る」方式にした。舵に使う偏差は steerDevNear / steerDevFar(edgeTracerArrey で作る)。
+//   偏差 = 80 − (線の左の縁 + 右の縁) / 2(画素)。+ は線が中心より左、− は右(線が右なら − → 右へ切る)。範囲は ±80(画面のはし)。
+//   元にする行は手前 23 行目と遠く 10 行目。その行で縁が 1 つも見えないときは、手前へ TRACE_ROW_BACK 行まで探して見えている行の値を使う。
+//   手前の行まで見えなければ「見失い」(steerLost)で、偏差は直前の値を保ち(約 0.35 秒まで)、舵は下の見失い処理に任せる。
+//   見失いを今までのように偏差 0 とは読まない(data0065: 線が右のはしを出たとき、全部の行が 0 になった)。
+//   1 コマで TRACE_DEV_SLEW(24 画素)より大きく動く偏差は、ノイズ・別の線への乗り移りとみなして、その分だけ動かす(data0065: 遠くのずれが 1 コマで -57 → +7)。
+//   切り方: TRACE_DEAD 以下のずれでは舵を切らず(直線のふらつきを拾わない)、超えた分だけ手前・遠くのゲインで切る。大きいずれの足し(TRACE_BIG_K)は今までどおり。
+//   上限と戻し: 舵は TRACE_CAP(遅いとき)〜TRACE_CAP_FAST(速いとき)でおさえ、1ms あたりの変化も TRACE_SLEW_UP / TRACE_SLEW_DOWN までにする。
+//   24 秒台で走り切った 12/3 のログ(data0030・0032。版は未特定)は、通常トレース中の舵が最大 20。12/6 の落ちた走り(data0062〜0065)は
+//   舵 25 以上が 8〜34 コマあり、最大 30〜33 まで切れていた(通過した data0066 は 2 コマ・最大 26)
+#define TRACE_DEAD 2            // 【いじってよい】手前・遠くのずれがこの画素数以下なら、そのぶんでは舵を切らない。0 にすると前と同じ
+#define TRACE_CAP 24            // 【いじってよい】舵の上限(速さ 25 以下)。きついカーブで外へふくらむなら 26、切りすぎて反対へ振れるなら 22
+#define TRACE_CAP_FAST 20       // 【いじってよい】舵の上限(速さ 35 以上)。間は直線でつなぐ
+#define TRACE_SLEW_UP 0.5f      // 【基本いじらない】舵が大きくなる向きの変化の上限(1ms あたり。1 コマ = 約 17ms で約 8)
+#define TRACE_SLEW_DOWN 0.6f    // 【基本いじらない】舵を戻す向き(0 へ近づく・反対へ切り返す)の変化の上限(1 コマで約 10)
+#define TRACE_DEV_SLEW 24       // 【基本いじらない】偏差が 1 コマで動ける上限(画素)。ふつうの動きは 12 以下
+#define TRACE_ROW_BACK 12       // 【基本いじらない】縁が見えない行のとき、手前へ探す行数
+#define TRACE_LOST_FRAMES 21    // 【基本いじらない】見失ったあと、偏差を保つコマ数(約 0.35 秒 = LOST_MS)。過ぎたら 0 に戻す
+//   追いかけの舵(下の TRACE_TRAP_*)は今までどおり。data0065 の 286〜292 コマでは、ずれ -11〜-27 のところで追いかけの舵が -9〜-12 を出し、
+//   293 コマでずれが 30 を超えて +14 に切り替わった(1 コマで 26 の切り返し)。向きが正しかったかはログだけでは決められないので、
+//   向きは変えず、切り返しの速さだけ TRACE_SLEW_DOWN でおさえる。ログ 3 列目のビット 2 で、追いかけの舵を使ったコマが分かる
 #define LOST_STEER 25           // 【基本いじらない】線が画面の端から消えたとき、消えた側へ切り続ける舵(クランクと同じ強さ。いちばん大きい切れ角)
 #define CRANK_LOCK_MS 700       // 【基本いじらない】クランクのあと、手前の 1 行だけで線を追いかける時間(ms)。1200 だと右クランク後の S 字の入口でも
                                 //   追いかけが続き、舵が半分しか切れずに落ちた(data0285, 0311, 0314)。短くしすぎると、出た直後に別の線をつかむ
@@ -689,6 +710,15 @@ volatile float encBadRate = 0.0f; // エンコーダが 0〜3 を読む割合(�
 volatile bool encBad = false;      // エンコーダが壊れたとみなしたら true
 volatile float farScale = 1.0f; // 速さに合わせた遠くのゲインの倍率
 volatile signed int deviationD23 = 0; // 23 行目の偏差の 1 フレームの動き(通常トレースの D に使う)
+// 舵に使う偏差(edgeTracerArrey で 1 コマごとに作る。定義は TRACE_DEAD の上の説明)。速さ・クロス・ハーフの判定は、上の deviationMedian23 などを今までどおり使う
+volatile bool rowSeen[IMAGE_HEIGHT];   // その行で、左右どちらかの縁が実際に見つかったか(見つからないと 70/90 を仮に入れるので、仮の値と区別する)
+volatile signed int steerDevNear = 0;  // 舵に使う手前(23 行目)の偏差。左が +、右が −
+volatile signed int steerDevFar = 0;   // 舵に使う遠く(TRACE_FAR_ROW 行目)の偏差
+volatile signed int steerDevD = 0;     // 手前の偏差の 1 コマの動き(揺れ止めに使う)
+volatile bool steerLost = false;       // 手前の行まで見えない(線を見失った)
+volatile int steerFlags = 0;           // 偏差の状態のビット(1 コマごと): 1=見失い 16=手前が別の行 32=遠くが別の行 64=偏差の跳びを制限
+volatile int steerFlagsMs = 0;         // 舵の状態のビット(通常トレース中): 2=追いかけの舵を止めた 4=上限 8=変化の制限。ログの 3 列目は steerFlags | steerFlagsMs
+volatile unsigned long steerTick = 0;  // 1ms ごとに増える(舵の変化の制限を、呼ばれなかった間はやり直すため)
 volatile bool laneTurnSeen = false; // 旋回中に遠くの行で新しい線を見つけた
 volatile bool laneLost = false; // レーンチェンジ中、手前の行のセンターラインがいったん切れたら true
 volatile int laneCutMin = 0; // 53 で曲げ始めるまでの最低の待ち時間(ms)
@@ -1756,10 +1786,12 @@ void traceSpeed(void)
 int traceSteer(void)
 {
     int myHandleVal;
+    float w;         // 速さの割合(0: 速さ 25 以下 〜 1: 35 以上)
+    int msFlags = 0; // 舵の状態のビット(steerFlagsMs へ)
     {
         // 速いほど、手前の偏差のゲインを下げて遠くのゲインを上げ、D(揺れ止め)を強くする。速さ 25 で今までどおり、35 で最大。
         // 速さ 35 で手前・遠く・D を同じ割合で強くしていたら、S 字で偏差 ±60 の揺れが止まらず外れた(data0247)
-        float w = (spdFast - TRACE_FAR_SPD_REF) / TRACE_GAIN_SPAN;
+        w = (spdFast - TRACE_FAR_SPD_REF) / TRACE_GAIN_SPAN;
         if (w < 0.0f)
             w = 0.0f;
         if (w > 1.0f)
@@ -1780,39 +1812,100 @@ int traceSteer(void)
                 myHandleVal = -LANE_LOCK_HANDLE_LIM;
         }
     }
-    else if (traceTrap && abs(deviationMedian23) < TRACE_TRAP_DEV_MAX && abs(traceTrackX) >= TRACE_TRAP_FAR)
+    else if (traceTrap && abs(steerDevNear) < TRACE_TRAP_DEV_MAX && abs(traceTrackX) >= TRACE_TRAP_FAR)
+    {
         myHandleVal = (int)(-traceTrackX * TRACE_TRAP_GAIN);
+        msFlags |= 2;
+    }
     else
     {
-        myHandleVal = deviationMedian23 * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : TRACE_P * nearScale) + deviationMedianFar * TRACE_FAR_K * farScale + deviationD23 * TRACE_D * dScale;
+        // 偏差が TRACE_DEAD 以下なら切らず、超えた分だけ切る(境目で舵が段差にならないよう、超えた分だけにする)
+        int dn = steerDevNear, df = steerDevFar;
+        dn = (dn > TRACE_DEAD) ? dn - TRACE_DEAD : ((dn < -TRACE_DEAD) ? dn + TRACE_DEAD : 0);
+        df = (df > TRACE_DEAD) ? df - TRACE_DEAD : ((df < -TRACE_DEAD) ? df + TRACE_DEAD : 0);
+        myHandleVal = dn * (((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_RECOVER_GAIN_MS) ? LANE_RECOVER_GAIN : TRACE_P * nearScale) + df * TRACE_FAR_K * farScale + steerDevD * TRACE_D * dScale;
         // ずれが大きいとき(きついカーブで外へふくらみかけたとき)だけ、超えた分に比例して舵を足す。小さいずれ(直線)は今までどおり。
         // 右クランク後の S 字で、ずれ 50〜70 になっても舵が 10〜18 しか切れず、線が画面の外へ出て落ちた(data0383)
-        int bigDev = abs(deviationMedian23);
+        int bigDev = abs(steerDevNear);
         if (bigDev > TRACE_BIG_FROM)
-            myHandleVal += (int)((deviationMedian23 > 0 ? 1.0f : -1.0f) * (bigDev - TRACE_BIG_FROM) * TRACE_BIG_K);
+            myHandleVal += (int)((steerDevNear > 0 ? 1.0f : -1.0f) * (bigDev - TRACE_BIG_FROM) * TRACE_BIG_K);
     }
     // 線が画面の端から外へ消えたとき(偏差が大きかった直後に 0 になった)は、消えた側へ LOST_STEER まで切り続ける(最長 LOST_MS)。
     // 右クランク後の 1 つ目の S 字で、偏差 ±70 のあと線が見えなくなり、舵 13〜16 のまま戻れず外へ出た(data0294, 0295, 0296)
+    // 見失いは steerLost(手前の行まで縁が 1 つも見えない)で判断する。今までの「偏差がちょうど 0」では、線が中心を横切って
+    // 偏差が 0 を通っただけのコマでも、最大の舵を切ってしまう。見失い中は偏差を保っているので、先に見失いを調べる
+    bool normal = !((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < crankLockMs)) && laneLocked);
     {
         static int bigHandle = 0;
         static int lostMs = 0;
-        bool normal = !((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < crankLockMs)) && laneLocked);
-        if (abs(deviationMedian23) >= LOST_FROM)
+        if (steerLost)
+        {
+            if (bigHandle != 0 && normal && lostMs < LOST_MS)
+            {
+                lostMs++;
+                myHandleVal = (bigHandle > 0) ? LOST_STEER : -LOST_STEER;
+            }
+        }
+        else if (abs(steerDevNear) >= LOST_FROM)
         {
             bigHandle = myHandleVal;
             lostMs = 0;
         }
-        else if (deviationMedian23 == 0 && bigHandle != 0 && normal && lostMs < LOST_MS)
-        {
-            lostMs++;
-            myHandleVal = (bigHandle > 0) ? LOST_STEER : -LOST_STEER;
-        }
-        else if (deviationMedian23 != 0)
+        else
         {
             bigHandle = 0;
             lostMs = 0;
         }
     }
+    // 舵の上限と、1ms あたりの変化の制限(切りすぎて線をはしまで振らない・切り返しで跳ばない)。クランク・レーンの直後に線をつかんでいる間は対象外
+    {
+        static float steerOut = 0.0f;
+        static unsigned long lastTick = 0;
+        float target = (float)myHandleVal;
+        if (normal)
+        {
+            float cap = TRACE_CAP + (TRACE_CAP_FAST - TRACE_CAP) * w;
+            if (target > cap)
+            {
+                target = cap;
+                msFlags |= 4;
+            }
+            if (target < -cap)
+            {
+                target = -cap;
+                msFlags |= 4;
+            }
+            if (steerTick != lastTick + 1)
+            {
+                steerOut = target; // 通常トレースに入った最初の呼び出し(クランク・レーンのあと)は、そのまま始める
+            }
+            else
+            {
+                // 絶対値が大きくなる向きは UP、小さくなる・反対へ切り返す向きは DOWN の速さまで
+                float step = target - steerOut;
+                float aT = (target < 0.0f) ? -target : target;
+                float aO = (steerOut < 0.0f) ? -steerOut : steerOut;
+                bool growing = (aT > aO) && (target * steerOut >= 0.0f);
+                float lim = growing ? TRACE_SLEW_UP : TRACE_SLEW_DOWN;
+                if (step > lim)
+                    step = lim;
+                if (step < -lim)
+                    step = -lim;
+                steerOut += step;
+                // 目標へ数 ms で追いつく(ふつうの動き)ときは印を付けず、2 以上遅れているときだけ付ける(ログで制限が効いたコマを見分ける)
+                float resid = target - steerOut;
+                if (resid > 2.0f || resid < -2.0f)
+                    msFlags |= 8;
+            }
+            myHandleVal = (int)steerOut;
+        }
+        else
+        {
+            steerOut = (float)myHandleVal; // 対象外の間も値を追って、戻ったときに段差にならないようにする
+        }
+        lastTick = steerTick;
+    }
+    steerFlagsMs = msFlags;
     return myHandleVal;
 }
 
@@ -1823,6 +1916,7 @@ void intTimer(void)
     int myHandleVal;
 
     cnt1++;
+    steerTick++;
     cnt_msdwritetime++;
     cnt_printf++;
     cnt_msd++;
@@ -1905,7 +1999,7 @@ void intTimer(void)
             // ログ（RAM）記録
             log_data[log_no].cnt_msdwritetime = cnt_msdwritetime;
             log_data[log_no].pattern = pattern;
-            log_data[log_no].convertBCD = deviationDifference;
+            log_data[log_no].convertBCD = steerFlags | steerFlagsMs; // 3 列目: 舵の状態のビット(steerFlags の説明)。前は常に 0
             log_data[log_no].handle = msd_handle;
             log_data[log_no].hennsa = allDeviation[60]; // 偏差を検出するプログラムを作ったら追加
             log_data[log_no].encoder = encoder.getCnt();
@@ -3737,6 +3831,14 @@ void createLineFlag(int rowNum)
 //     }
 // }
 
+// 3 つの値の中央値
+static int median3i(int a, int b, int c)
+{
+    int lo = (a < b) ? a : b;
+    int hi = (a < b) ? b : a;
+    return (c < lo) ? lo : ((c > hi) ? hi : c);
+}
+
 void edgeTracerArrey(void)//偏差(allDivisionを作成する関数
 {
     //---宣言---//
@@ -3841,6 +3943,11 @@ void edgeTracerArrey(void)//偏差(allDivisionを作成する関数
                 DIFF_rightDiffCnt[height]++;                                     // 左側で検出された回数を増加させる
             }
         }
+    }
+    // 下で 70/90 の仮の値を入れる前に、その行で縁が 1 つでも実際に見つかったかを記録する(舵に使う偏差で、見えない行を見分けるため)
+    for (int height = 0; height < IMAGE_HEIGHT; height++)
+    {
+        rowSeen[height] = (DIFF_leftDiffCnt[height] > 0 || DIFF_rightDiffCnt[height] > 0);
     }
     for (int height = 0; height < IMAGE_HEIGHT; height++) // 縦のループ
     {
@@ -3969,6 +4076,98 @@ void edgeTracerArrey(void)//偏差(allDivisionを作成する関数
         int lo = (a < b) ? a : b;
         int hi = (a < b) ? b : a;
         deviationMedianFar = (c < lo) ? lo : ((c > hi) ? hi : c);
+    }
+
+    // ---- 舵に使う偏差(steerDevNear / steerDevFar)。定義は TRACE_DEAD の上の説明 ----
+    // 上の deviationMedian23 / deviationMedianFar との違い: 縁が見えない行を「偏差 0」と読まず、見えている手前の行で代える。
+    // 手前まで見えないときは直前の値を保つ。1 コマで大きく動く偏差は制限する。ふつうに見えているときの値は、上の中央値と同じ
+    {
+        int flags = 0;
+        int nearDev = 0, farDev = 0;
+        bool nearOk = false, farOk = false, nearFell = false, farFell = false;
+        for (int y = 23; y <= 23 + TRACE_ROW_BACK && y < IMAGE_HEIGHT - 2; y++)
+        {
+            if (rowSeen[y])
+            {
+                nearDev = allDeviation[y];
+                nearOk = true;
+                nearFell = (y != 23);
+                break;
+            }
+        }
+        for (int y = TRACE_FAR_ROW; y <= TRACE_FAR_ROW + TRACE_ROW_BACK && y < IMAGE_HEIGHT - 2; y++)
+        {
+            if (rowSeen[y])
+            {
+                farDev = allDeviation[y];
+                farOk = true;
+                farFell = (y != TRACE_FAR_ROW);
+                break;
+            }
+        }
+
+        static int nearHist[3] = {0, 0, 0};
+        static int farHist[3] = {0, 0, 0};
+        static int nearOut = 0, farOut = 0;
+        static int lostFrames = 0;
+
+        steerLost = !nearOk;
+        if (nearOk)
+        {
+            lostFrames = 0;
+            if (!farOk)
+            {
+                farDev = nearDev; // 遠くが見えなければ、手前の値で代える(0 にはしない)
+                farFell = true;
+            }
+            nearHist[2] = nearHist[1];
+            nearHist[1] = nearHist[0];
+            nearHist[0] = nearDev;
+            farHist[2] = farHist[1];
+            farHist[1] = farHist[0];
+            farHist[0] = farDev;
+        }
+        else
+        {
+            lostFrames++; // 履歴には入れず、直前の値を保つ
+            flags |= 1;
+        }
+        if (nearFell)
+            flags |= 16;
+        if (farFell)
+            flags |= 32;
+
+        int nearTarget = median3i(nearHist[0], nearHist[1], nearHist[2]);
+        int farTarget = median3i(farHist[0], farHist[1], farHist[2]);
+        if (lostFrames > TRACE_LOST_FRAMES)
+        {
+            nearTarget = 0; // 長く見えないままなら、今までどおり 0(直進)に戻す
+            farTarget = 0;
+        }
+        int dn = nearTarget - nearOut;
+        int df = farTarget - farOut;
+        if (dn > TRACE_DEV_SLEW || dn < -TRACE_DEV_SLEW || df > TRACE_DEV_SLEW || df < -TRACE_DEV_SLEW)
+            flags |= 64;
+        if (dn > TRACE_DEV_SLEW)
+            dn = TRACE_DEV_SLEW;
+        if (dn < -TRACE_DEV_SLEW)
+            dn = -TRACE_DEV_SLEW;
+        if (df > TRACE_DEV_SLEW)
+            df = TRACE_DEV_SLEW;
+        if (df < -TRACE_DEV_SLEW)
+            df = -TRACE_DEV_SLEW;
+        nearOut += dn;
+        farOut += df;
+        if (dn > TRACE_D_MAX)
+            dn = TRACE_D_MAX;
+        if (dn < -TRACE_D_MAX)
+            dn = -TRACE_D_MAX;
+        steerDevNear = nearOut;
+        steerDevFar = farOut;
+        steerDevD = dn;
+        steerFlags = flags;
+        if (pattern != 11)
+            steerFlagsMs = 0; // 通常トレース以外では、下の舵の状態を残さない
     }
 
     //----------------------------------------------------
