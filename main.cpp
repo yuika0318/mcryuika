@@ -36,8 +36,9 @@
 // しきい値 = 地面の明るさ + (線の明るさ - 地面の明るさ) × TH_RATIO。これより明るい画素を「線」とみなす。
 // ログ(CSV)の 177 列目がしきい値、178 列目が線の明るさ、179 列目が地面の明るさ。これでその会場の明るさが分かる。
 // いつもの練習場(白い照明): 線 250〜255、地面 109〜118、しきい値 220〜229
-// ※ このしきい値は、クロス・ハーフ・クランクの判定と、レーン後・クランク後の線の追いかけに使う。
-//   ふだんのライントレースの舵は「となりの画素との明るさの差」で線の端を見ているので、ここを変えても舵はほとんど変わらない
+// ※ このしきい値(TH_RATIO)は、クロス・ハーフ・クランクの判定と、レーン後・クランク後の線の追いかけに使う。
+//   ふだんのライントレースの偏差(edgeTracerArrey)は、ここで追いかけている線と地面の明るさの「真ん中」を縁のしきい値にする。
+//   真ん中は固定なので、TH_RATIO を変えても偏差は変わらず、会場の明るさが変わっても自動でついてくる
 #define TH_RATIO 0.80f      // 【いじってよい】下げるほど線を拾いやすい。
                             //   クロスやハーフを読み落とす・線が暗く映る(178 列目が 230 より低い) → 0.75。それでもだめなら 0.70
                             //   何もないところでハーフ・クロスと読む(地面がテカる、179 列目が 150 より高い) → 0.85
@@ -132,7 +133,8 @@
                                 //   まだカーブで外へ出るなら 0.15、カーブの中でガタガタ揺れるなら 0.05
 // 12/12 lv4u15a: 「ずれ(偏差)が一定以上になったら切る」方式にした。舵に使う偏差は steerDevNear / steerDevFar(edgeTracerArrey で作る)。
 //   偏差 = 80 − (線の左の縁 + 右の縁) / 2(画素)。+ は線が中心より左、− は右(線が右なら − → 右へ切る)。範囲は ±80(画面のはし)。
-//   元にする行は手前 23 行目と遠く 10 行目。その行で縁が 1 つも見えないときは、手前へ TRACE_ROW_BACK 行まで探して見えている行の値を使う。
+//   偏差そのものの作り方は edgeTracerArrey の説明(しきい値は createLineFlag が追っている線と地面の明るさの真ん中で、日ごとに決める値はない)。
+//   元にする行は手前 23 行目と遠く 10 行目。その行で線が見えないときは、手前へ TRACE_ROW_BACK 行まで探して見えている行の値を使う。
 //   手前の行まで見えなければ「見失い」(steerLost)で、偏差は直前の値を保ち(約 0.35 秒まで)、舵は下の見失い処理に任せる。
 //   見失いを今までのように偏差 0 とは読まない(data0065: 線が右のはしを出たとき、全部の行が 0 になった)。
 //   1 コマで TRACE_DEV_SLEW(24 画素)より大きく動く偏差は、ノイズ・別の線への乗り移りとみなして、その分だけ動かす(data0065: 遠くのずれが 1 コマで -57 → +7)。
@@ -146,7 +148,7 @@
 #define TRACE_SLEW_UP 0.5f      // 【基本いじらない】舵が大きくなる向きの変化の上限(1ms あたり。1 コマ = 約 17ms で約 8)
 #define TRACE_SLEW_DOWN 0.6f    // 【基本いじらない】舵を戻す向き(0 へ近づく・反対へ切り返す)の変化の上限(1 コマで約 10)
 #define TRACE_DEV_SLEW 24       // 【基本いじらない】偏差が 1 コマで動ける上限(画素)。ふつうの動きは 12 以下
-#define TRACE_ROW_BACK 12       // 【基本いじらない】縁が見えない行のとき、手前へ探す行数
+#define TRACE_ROW_BACK 12       // 【基本いじらない】線が見えない行のとき、手前へ探す行数
 #define TRACE_LOST_FRAMES 21    // 【基本いじらない】見失ったあと、偏差を保つコマ数(約 0.35 秒 = LOST_MS)。過ぎたら 0 に戻す
 //   追いかけの舵(下の TRACE_TRAP_*)は今までどおり。data0065 の 286〜292 コマでは、ずれ -11〜-27 のところで追いかけの舵が -9〜-12 を出し、
 //   293 コマでずれが 30 を超えて +14 に切り替わった(1 コマで 26 の切り返し)。向きが正しかったかはログだけでは決められないので、
@@ -711,7 +713,7 @@ volatile bool encBad = false;      // エンコーダが壊れたとみなした
 volatile float farScale = 1.0f; // 速さに合わせた遠くのゲインの倍率
 volatile signed int deviationD23 = 0; // 23 行目の偏差の 1 フレームの動き(通常トレースの D に使う)
 // 舵に使う偏差(edgeTracerArrey で 1 コマごとに作る。定義は TRACE_DEAD の上の説明)。速さ・クロス・ハーフの判定は、上の deviationMedian23 などを今までどおり使う
-volatile bool rowSeen[IMAGE_HEIGHT];   // その行で、左右どちらかの縁が実際に見つかったか(見つからないと 70/90 を仮に入れるので、仮の値と区別する)
+volatile bool rowSeen[IMAGE_HEIGHT];   // その行で、線(しきい値以上の区間)が実際に見つかったか(見つからない行は 1 つ下の線を引き継ぐ。その仮の値と区別するので、仮の値と区別する)
 volatile signed int steerDevNear = 0;  // 舵に使う手前(23 行目)の偏差。左が +、右が −
 volatile signed int steerDevFar = 0;   // 舵に使う遠く(TRACE_FAR_ROW 行目)の偏差
 volatile signed int steerDevD = 0;     // 手前の偏差の 1 コマの動き(揺れ止めに使う)
@@ -1832,7 +1834,7 @@ int traceSteer(void)
     }
     // 線が画面の端から外へ消えたとき(偏差が大きかった直後に 0 になった)は、消えた側へ LOST_STEER まで切り続ける(最長 LOST_MS)。
     // 右クランク後の 1 つ目の S 字で、偏差 ±70 のあと線が見えなくなり、舵 13〜16 のまま戻れず外へ出た(data0294, 0295, 0296)
-    // 見失いは steerLost(手前の行まで縁が 1 つも見えない)で判断する。今までの「偏差がちょうど 0」では、線が中心を横切って
+    // 見失いは steerLost(手前の行まで線が見えない)で判断する。今までの「偏差がちょうど 0」では、線が中心を横切って
     // 偏差が 0 を通っただけのコマでも、最大の舵を切ってしまう。見失い中は偏差を保っているので、先に見失いを調べる
     bool normal = !((((zoneKind == 2 || zoneKind == 4) && cnt1 < LANE_LOCK_MS) || ((zoneKind == 1 || zoneKind == 5) && cnt1 < crankLockMs)) && laneLocked);
     {
@@ -3653,183 +3655,6 @@ void createLineFlag(int rowNum)
         lineflag_center = false;
     }
 }
-// 偏差を作る関数
-// void createDeviation(void)
-// {
-//     volatile float brightnessThreshold = 0.75;   // 明るさの閾値倍率
-//     volatile int minasDifferenceThreshold = -12; // 左側差分検出の閾値
-//     volatile int plusDifferenceThreshold = 7;    // 右側差分検出の閾値
-
-//     volatile int differenceThresholdY = 10; // 一行下との検出された場所による外れ値検出の閾値
-
-//     volatile signed int allImageData[IMAGE_HEIGHT][IMAGE_WIDTH]; // 画像データが格納された配列
-//     volatile signed int maxBrightness = 0;                       // 明るさの最大値
-
-//     volatile signed int leftExceedingXPositions[IMAGE_HEIGHT][IMAGE_WIDTH];  // 左側の差分が検出された場所(添え字二個目は検出されたのの何個目かを表す)
-//     volatile signed int leftExceedingXPositionsCount[IMAGE_HEIGHT];          // 左側の差分が検出された個数
-//     volatile signed int rightExceedingXPositions[IMAGE_HEIGHT][IMAGE_WIDTH]; // 右側の差分が検出された場所(添え字二個目は検出されたのの何個目かを表す)
-//     volatile signed int rightExceedingXPositionsCount[IMAGE_HEIGHT];         // 右側の差分が検出された個数
-
-//     volatile signed int leftYDifference[IMAGE_HEIGHT][IMAGE_WIDTH];  // 左側の複数検出された差分の中心との距離
-//     volatile signed int rightYDifference[IMAGE_HEIGHT][IMAGE_WIDTH]; // 右側の複数検出された差分の中心との距離
-
-//     volatile signed int minLeftXDifference[IMAGE_HEIGHT];  // 左側の複数検出された差分の中でどれが一行下の中心と近いかを検出するための変数
-//     volatile signed int minRightXDifference[IMAGE_HEIGHT]; // 右側の複数検出された差分の中でどれが一行下の中心と近いかを検出するための変数
-
-//     volatile signed int rightCenterCount[IMAGE_HEIGHT]; // 右側の差分が検出された場所の何個目がセンターラインかを示す
-//     volatile signed int leftCenterCount[IMAGE_HEIGHT];  // 左側の差分が検出された場所の何個目がセンターラインかを示す
-
-//     volatile static signed int beforDeviationThreshold = 50;
-//     // 変数の初期化
-//     for (int y = 0; y < IMAGE_HEIGHT; y++)
-//     {
-//         leftExceedingXPositionsCount[y] = 0;
-//         rightExceedingXPositionsCount[y] = 0;
-//         minLeftXDifference[y] = 160;
-//         minRightXDifference[y] = 160;
-//     }
-
-//     // getimageから配列に格納
-//     for (int y = 0; y < IMAGE_HEIGHT; y++)
-//     {
-//         for (int x = 0; x < IMAGE_WIDTH; x++)
-//         {
-//             allImageData[y][x] = getImage(x, y);
-//             if (allImageData[y][x] > maxBrightness) // 同時に最大光度も記録
-//             {
-//                 maxBrightness = allImageData[y][x];
-//             }
-//         }
-//     }
-
-//     // 最大光度×閾値以上の値だった場所は255にする(差分を大きくするために二値化に近い処理を行う)
-//     for (int y = 0; y < IMAGE_HEIGHT; y++)
-//     {
-//         for (int x = 0; x < IMAGE_WIDTH; x++)
-//         {
-//             if (allImageData[y][x] > maxBrightness * brightnessThreshold)
-//             {
-//                 allImageData[y][x] = 255;
-//             }
-//         }
-//     }
-
-//     // 元データの特定ドットとその右隣のドットの光度の差分を検出する
-//     for (int y = 0; y < IMAGE_HEIGHT; y++)
-//     {
-//         for (int x = 0; x < IMAGE_WIDTH; x++)
-//         {
-//             if (x < IMAGE_RIGHT_EDGE)
-//             {
-//                 difference[y][x] = allImageData[y][x] - allImageData[y][x + 1];
-//             }
-//             else
-//             {
-//                 difference[y][x] = 0;
-//             }
-//         }
-//     }
-
-//     // 差分が検出されたところが線の右端か左端かを判断してそれが何列目かを記録する
-//     for (int y = 0; y < IMAGE_HEIGHT; y++)
-//     {
-//         for (int x = 0; x < IMAGE_WIDTH; x++)
-//         {
-//             if (difference[y][x] < minasDifferenceThreshold)
-//             {
-//                 leftExceedingXPositions[y][leftExceedingXPositionsCount[y]] = x;
-//                 leftExceedingXPositionsCount[y]++;
-//             }
-//             if (difference[y][x] > plusDifferenceThreshold)
-//             {
-//                 rightExceedingXPositions[y][rightExceedingXPositionsCount[y]] = x;
-//                 rightExceedingXPositionsCount[y]++;
-//             }
-//         }
-//         if (leftExceedingXPositionsCount[y] == 0) // 検出された場所がなかったら中心付近の値を入れる
-//         {
-//             leftExceedingXPositions[y][leftExceedingXPositionsCount[y]] = 70;
-//             leftExceedingXPositionsCount[y]++;
-//         }
-//         if (rightExceedingXPositionsCount[y] == 0)
-//         {
-//             rightExceedingXPositions[y][rightExceedingXPositionsCount[y]] = 90;
-//             rightExceedingXPositionsCount[y]++;
-//         }
-//     }
-
-//     // 画像の一番下の行は検出された場所の一つ目を中心とする
-//     leftCenterCount[IMAGE_BOTTOM_EDGE] = 0;
-//     rightCenterCount[IMAGE_BOTTOM_EDGE] = 0;
-
-//     // 画像の一番下から数行は差分が検出された場所を真ん中辺りにする
-//     for (int y = IMAGE_BOTTOM_EDGE; y > IMAGE_BOTTOM_EDGE - 1; y--)
-//     {
-//         leftExceedingXPositions[y][0] = IMAGE_CENTER - 10;
-//         rightExceedingXPositions[y][0] = IMAGE_CENTER + 10;
-//     }
-
-//     // 下から順番に一番下の行の中心線からどの検出された点が一番近いかを検出し、一番近かったものをセンターラインとする
-//     for (int y = IMAGE_BOTTOM_EDGE - 1; y >= 0; y--)
-//     {
-//         for (int count = 0; count < leftExceedingXPositionsCount[y]; count++)
-//         {
-//             // 検出されたポイントの個数のcount個目の一列下のセンターラインの検出場所との差＝検出されたポイントの個数のcount個目のX座標-一列下の既に検出された中心の場所
-//             leftYDifference[y][count] = abs(leftExceedingXPositions[y][count] - leftExceedingXPositions[y + 1][leftCenterCount[y + 1]]);
-//             if (leftYDifference[y][count] < minLeftXDifference[y])
-//             {
-//                 // 差分の最小値を記録
-//                 minLeftXDifference[y] = leftYDifference[y][count];
-//                 // 検出されたポイントの何個目が中心かを記録
-//                 leftCenterCount[y] = count;
-//             }
-//         }
-//         for (int count = 0; count < rightExceedingXPositionsCount[y]; count++)
-//         {
-//             rightYDifference[y][count] = abs(rightExceedingXPositions[y][count] - rightExceedingXPositions[y + 1][rightCenterCount[y + 1]]);
-//             if (rightYDifference[y][count] < minRightXDifference[y])
-//             {
-//                 minRightXDifference[y] = rightYDifference[y][count];
-//                 rightCenterCount[y] = count;
-//             }
-//         }
-//     }
-
-//     // 検出された中心線の場所が一列下の中心線との差分が閾値以上だったら外れ値として一列下の値を代入する
-//     for (int y = IMAGE_BOTTOM_EDGE - 10; y > 0; y--)
-//     {
-//         if (abs(leftExceedingXPositions[y][leftCenterCount[y]] - leftExceedingXPositions[y - 1][leftCenterCount[y - 1]]) > differenceThresholdY)
-//         {
-//             leftExceedingXPositions[y - 1][leftCenterCount[y - 1]] = leftExceedingXPositions[y][leftCenterCount[y]];
-//         }
-//         if (abs(rightExceedingXPositions[y][rightCenterCount[y]] - rightExceedingXPositions[y - 1][rightCenterCount[y - 1]]) > differenceThresholdY)
-//         {
-//             rightExceedingXPositions[y - 1][rightCenterCount[y - 1]] = rightExceedingXPositions[y][rightCenterCount[y]];
-//         }
-//     }
-
-//     // 最終的な画像の中心と中心線のずれ(偏差)をグローバル変数に代入
-//     allDeviation[IMAGE_HEIGHT - 1] = 0;
-//     for (int y = IMAGE_HEIGHT - 2; y > 1; y--)
-//     {
-//         leftDeviation[y] = IMAGE_CENTER - leftExceedingXPositions[y][leftCenterCount[y]];
-//         rightDeviation[y] = IMAGE_CENTER - rightExceedingXPositions[y][rightCenterCount[y]];
-//         allDeviation[y] = leftDeviation[y] + rightDeviation[y];
-//         if (abs(allDeviation[y + 1] - (IMAGE_CENTER - (leftExceedingXPositions[y][leftCenterCount[y]] + rightExceedingXPositions[y][rightCenterCount[y]]) / 2)) < beforDeviationThreshold)
-//         {
-//             allDeviation[y] = IMAGE_CENTER - (leftExceedingXPositions[y][leftCenterCount[y]] + rightExceedingXPositions[y][rightCenterCount[y]]) / 2;
-//         }
-//         else
-//         {
-//             allDeviation[y] = allDeviation[y + 1];
-//         }
-//         // if (resetFlag == true)
-//         // {
-//         //     resetFlag = false;
-//         //     allDeviation[y] = IMAGE_CENTER - (leftExceedingXPositions[y][leftCenterCount[y]] + rightExceedingXPositions[y][rightCenterCount[y]]) / 2;
-//         // }
-//     }
-// }
 
 // 3 つの値の中央値
 static int median3i(int a, int b, int c)
@@ -3839,200 +3664,121 @@ static int median3i(int a, int b, int c)
     return (c < lo) ? lo : ((c > hi) ? hi : c);
 }
 
-void edgeTracerArrey(void)//偏差(allDivisionを作成する関数
+// 1 行の中で、しきい値 thr 以上の画素が続く区間(線 1 本)を集める。幅 minW 画素未満は点のノイズとして捨てる。
+// 区間の左端を runL、右端を runR に入れ、見つけた数を返す(最大 maxRun)
+static int collectRuns(int y, int thr, int minW, int maxRun, int runL[], int runR[])
 {
-    //---宣言---//
-    //-----:カメラデータを格納する不揮発性変数宣言:-----//
-    volatile int IMAGE_rawData[IMAGE_HEIGHT][IMAGE_WIDTH]; // カメラから取得した生データを格納しておく変数
-
-    //-----:光量制御系不揮発性変数宣言:-----//
-    volatile int LUX_maxData = 0;                         // 検出した中で最も明るいときの数値を記録する変数 １ループごとにリセットするため０を代入
-    volatile float LUX_tuningValue = 0.75;                // 検出した微妙な光度を調整する際に使用する倍率変数
-    volatile int LUX_diffData[IMAGE_HEIGHT][IMAGE_WIDTH]; // 差分を格納しておくための配列
-
-    //-----:差分制御系不揮発性変数宣言:-----//
-    volatile signed int DIFF_rightDiffCalckValue = 10;                   // 右側差分の検出開始光量
-    volatile signed int DIFF_leftDiffCalckValue = -10;                   // 左側差分の検出開始光量
-    volatile signed int DIFF_rightDiffCnt[IMAGE_HEIGHT];                 // 右側差分の検出回数
-    volatile signed int DIFF_leftDiffCnt[IMAGE_HEIGHT];                  // 左側差分の検出回数
-    volatile signed int DIFF_rightDiffPoint[IMAGE_HEIGHT][IMAGE_WIDTH];  // 右側差分の検出位置(添え字の二つ目はいくつめの検出された差分なのかを記録する)
-    volatile signed int DIFF_leftDiffPoint[IMAGE_HEIGHT][IMAGE_WIDTH];   // 左側差分の検出位置(添え字の二つ目はいくつめの検出された差分なのかを記録する)
-    volatile signed int DIFF_rightCenterDiff[IMAGE_HEIGHT][IMAGE_WIDTH]; // 右側の右側差分がどれだけ中心から離れているかを記録
-    volatile signed int DIFF_leftCenterDiff[IMAGE_HEIGHT][IMAGE_WIDTH];  // 左側の左側差分がどれだけ中心から離れているかを記録
-    volatile signed int DIFF_heightDeffParameter = 10;                   // 一行したとの外れ値の記録
-
-    //-----:差分計算用不揮発性変数宣言:-----/
-    volatile int CALK_cntLeftCenterValue[IMAGE_HEIGHT];  // 検出地点を記録し、その何個目が中心線かどうかを演算するための変数
-    volatile int CALK_cntRightCenterValue[IMAGE_HEIGHT]; // 検出地点を記録し、その何個目が中心線かどうかを演算するための変数
-    volatile int CALK_nearCenterLeftdiff[IMAGE_HEIGHT];  // 左側検出地点から最も中心に近い差分がどこなのかを記録するための変数
-    volatile int CALK_nearCenterRightdiff[IMAGE_HEIGHT]; // 右側検出地点から最も中心に近い差分がどこなのかを記録するための変数
-
-    volatile static signed int beforDeviationThreshold = 50;//閾値的な
-
-    //---メインコード---//
-
-    // 初期化
-    for (int h = 0; h < IMAGE_HEIGHT; h++)
+    int n = 0;
+    int s = -1; // いま続いている区間の左端(-1 = 区間の外)
+    for (int x = 0; x <= IMAGE_WIDTH; x++)
     {
-        CALK_nearCenterLeftdiff[h] = 160;
-        CALK_nearCenterRightdiff[h] = 160;
-        DIFF_rightDiffCnt[h] = 0;
-        DIFF_leftDiffCnt[h] = 0;
-    }
-
-    // カメラが検出したデータが格納されている"getImage"を関数内二次元配列へ格納する
-    for (int height = 0; height < IMAGE_HEIGHT; height++) // 縦のループ
-    {
-        for (int width = 0; width < IMAGE_WIDTH; width++) // 横のループ
+        bool on = (x < IMAGE_WIDTH) && ((unsigned char)getImage(x, y) >= thr);
+        if (on)
         {
-            IMAGE_rawData[height][width] = getImage(width, height); // 生データを関数内配列へ
-            if (IMAGE_rawData[height][width] > LUX_maxData)                     // もし配列のある一点の情報が過去に記録した最大光度よりも大きい場合
+            if (s < 0)
+                s = x;
+        }
+        else if (s >= 0)
+        {
+            if (x - s >= minW && n < maxRun)
             {
-                LUX_maxData = IMAGE_rawData[height][width]; // その光度を関数内変数へ記録
+                runL[n] = s;
+                runR[n] = x - 1;
+                n++;
             }
+            s = -1;
         }
     }
+    return n;
+}
 
-    //---この時点で最大光度の記録と生データの格納が完了---//
+// 偏差(allDeviation[行])を作る。偏差 = 80 - 線の真ん中の x。+ は線が画面の左、- は右。値の範囲は ±80。
+//   1. 線の縁のしきい値 = 線の明るさ(trackMax)と地面の明るさ(trackLo)の真ん中。この 2 つは createLineFlag が
+//      毎コマ追いかけているので、会場や時間帯で明るさが変わってもしきい値が自動でついてくる(日ごとに決める値はない)
+//   2. 1 行ごとに collectRuns で「しきい値以上の画素が続く区間」を線 1 本として集める
+//   3. 一番下の行は画面の真ん中に一番近い区間を選び、そこから上へは「1 つ下の行の線の真ん中」に一番近い区間をたどる。
+//      前の方式は左の縁と右の縁を別々にたどったので、別々の線の縁を組み合わせて偏差が 13〜36 画素ずれることがあった
+//      (ログの 60 行目で確認: 線は x=56〜75 にあるのに偏差が -21)。区間 1 本として扱えば、これは起きない
+//   4. 1 つ下から離れすぎた区間(別の線)は選ばず、その行は「見えない」(rowSeen = false)にして 1 つ下の線を引き継ぐ。
+//      見えない行が GAP_MAX 行続いたら、そこから上は追わず、最後に見えた線を引き継ぐ
+//   線がまったく見えないコマは、偏差を全部 0、rowSeen を全部 false にする(見失いの扱いは traceSteer 側)
+void edgeTracerArrey(void)
+{
+    const int MIN_W = 3;    // これより細い区間はノイズとして捨てる(画素)
+    const int JUMP = 8;     // 1 行上へたどるとき、線の真ん中が動いてよい最大(画素)
+    const int JUMP_ADD = 3; // 見えない行をはさんだら、その 1 行ごとに足す許容(画素)
+    const int GAP_MAX = 6;  // 見えない行がこれより続いたら追うのをやめる(行)
+    const int MAX_RUN = 12; // 1 行で数える区間の上限
 
-    // 微妙な数値の光量を、差分を大きくして制御しやすいように大きい数値に変換する
-    for (int height = 0; height < IMAGE_HEIGHT; height++) // 縦のループ
+    // 線の縁のしきい値(地面と線の真ん中)
+    const int thr = (int)((trackMax + trackLo) * 0.5f);
+
+    for (int y = 0; y < IMAGE_HEIGHT; y++)
     {
-        for (int width = 0; width < IMAGE_WIDTH; width++) // 横のループ
+        rowSeen[y] = false;
+        allDeviation[y] = 0;
+        leftDeviation[y] = 0;
+        rightDeviation[y] = 0;
+    }
+
+    int left = 0, right = 0; // いまたどっている線の左端・右端(画素)
+    int gap = 0;             // 見えない行が続いている数
+    int startY = -1;         // 初めて線が見えた行(-1 = まだ)
+    bool done = false;       // 追うのをやめた
+
+    for (int y = IMAGE_HEIGHT - 2; y >= 2; y--)
+    {
+        if (!done)
         {
-            if (IMAGE_rawData[height][width] > LUX_maxData * LUX_tuningValue) // もし検出した数値の方が、閾値(最大光度と光度調整倍率を掛けた値)よりも高かった場合
+            int runL[MAX_RUN], runR[MAX_RUN];
+            int runN = collectRuns(y, thr, MIN_W, MAX_RUN, runL, runR);
+
+            // たどる基準: 始まったあとは 1 つ下の線の真ん中、まだ始まっていなければ画面の真ん中
+            const bool started = (startY >= 0);
+            const int ref = started ? (left + right) / 2 : (IMAGE_CENTER);
+            const int tol = started ? JUMP + JUMP_ADD * gap : IMAGE_WIDTH;
+            int best = -1, bestDist = tol + 1;
+            for (int i = 0; i < runN; i++)
             {
-                IMAGE_rawData[height][width] = 255; // カメラが認識できる最大の光度に変換(二値化)
+                int d = abs((runL[i] + runR[i]) / 2 - ref);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    best = i;
+                }
+            }
+
+            if (best >= 0)
+            {
+                left = runL[best];
+                right = runR[best];
+                gap = 0;
+                rowSeen[y] = true;
+                if (!started)
+                    startY = y;
+            }
+            else if (started && ++gap > GAP_MAX)
+            {
+                done = true;
             }
         }
-    }
 
-    //---この時点で光量の調整が完了---//
-
-    // 右端から順番に、今の列とその次の列の光量の差を格納する
-    for (int height = 0; height < IMAGE_HEIGHT; height++) // 縦のループ
-    {
-        for (int width = 0; width < IMAGE_WIDTH; width++) // 横のループ
+        if (startY >= 0) // 見えない行・追うのをやめたあとの行は、1 つ下の線をそのまま引き継ぐ
         {
-            if (width < IMAGE_RIGHT_EDGE) // もし右端の行の位置に処理位置が未達であったら
-            {
-                LUX_diffData[height][width] = IMAGE_rawData[height][width] - IMAGE_rawData[height][width + 1]; // 今の処理位置とその次の列の光度差分を差分として記録する
-            }
-            else
-            {
-                LUX_diffData[height][width] = 0; // すべて処理が終わったら0を入れる
-            }
-        }
-    }
-
-    //---この時点で差分の記録が完了---//
-
-    // 差分の検出された位置を記録する
-    for (int height = 0; height < IMAGE_HEIGHT; height++) // 縦のループ
-    {
-        for (int width = 0; width < IMAGE_WIDTH; width++) // 横のループ
-        {
-            if (LUX_diffData[height][width] > DIFF_rightDiffCalckValue) // もし左側検出の光量よりも差分の光量の方が小さい、要するにマイナスデータ、中心から左側だったら
-            {
-                DIFF_leftDiffPoint[height][DIFF_leftDiffCnt[height]] = width; // 処理中の行に対して検出された位置を記録する
-                DIFF_leftDiffCnt[height]++;                                  // 右側で検出された回数を増加させる
-            }
-            if (LUX_diffData[height][width] < DIFF_leftDiffCalckValue) // もし右側検出の光量よりも差分の光量の方が小さい、要するにプラスデータ、中心から右側だったら
-            {
-                DIFF_rightDiffPoint[height][DIFF_rightDiffCnt[height]] = width; // 処理中の行に対して検出された位置を記録する
-                DIFF_rightDiffCnt[height]++;                                     // 左側で検出された回数を増加させる
-            }
-        }
-    }
-    // 下で 70/90 の仮の値を入れる前に、その行で縁が 1 つでも実際に見つかったかを記録する(舵に使う偏差で、見えない行を見分けるため)
-    for (int height = 0; height < IMAGE_HEIGHT; height++)
-    {
-        rowSeen[height] = (DIFF_leftDiffCnt[height] > 0 || DIFF_rightDiffCnt[height] > 0);
-    }
-    for (int height = 0; height < IMAGE_HEIGHT; height++) // 縦のループ
-    {
-        for (int width = 0; width < IMAGE_WIDTH; width++) // 横のループ
-        {
-            if (DIFF_leftDiffCnt[height] == 0) // もし検出されなかった場合
-            {
-                DIFF_leftDiffPoint[height][DIFF_leftDiffCnt[height]] = 70; // 検出地点を中心付近に代入する
-                DIFF_leftDiffCnt[height]++;//検出回数を増加させる
-            }
-            if (DIFF_rightDiffCnt[height] == 0) // 以下同
-            {
-                DIFF_rightDiffPoint[height][DIFF_rightDiffCnt[height]] = 90;
-                DIFF_rightDiffCnt[height]++;
-            }
+            leftDeviation[y] = (IMAGE_CENTER) - left;
+            rightDeviation[y] = (IMAGE_CENTER) - right;
+            allDeviation[y] = (IMAGE_CENTER) - (left + right) / 2;
         }
     }
 
-    // この時点で差分の検出された位置の記録が完了
-
-    // 画像の一番下の行は初回検出地点を中心とする
-    CALK_cntLeftCenterValue[IMAGE_BOTTOM_EDGE] = 0;
-    CALK_cntRightCenterValue[IMAGE_BOTTOM_EDGE] = 0;
-
-    // 一番下の行に対して強制的に偏差位置合わせを行う
-    DIFF_leftDiffPoint[IMAGE_BOTTOM_EDGE][0] = IMAGE_CENTER - 10;  // 左側差分の始まりをセンターから左へ7ずれた位置
-    DIFF_rightDiffPoint[IMAGE_BOTTOM_EDGE][0] = IMAGE_CENTER + 10; // 右側差分の始まりをセンターから右へ7ずれた位置
-
-    // 中心線検出のための左側と右側の偏差位置を演算し、最も中心に近い(要するに正しいであろう)差分点を演算する
-    for (int height = IMAGE_HEIGHT - 2; height >= 0; height--) // もし、現在の検証位置がカメラの認識範囲の限界に達していなかった場合これを繰り返す
+    // 初めて線が見えた行より下は、その行の値で埋める
+    for (int y = startY + 1; startY >= 0 && y <= IMAGE_HEIGHT - 2; y++)
     {
-        for (int cnt = 0; cnt < DIFF_leftDiffCnt[height]; cnt++) // もし、差分の検出回数よりも検証回数が少なかった場合これを繰り返す
-        {
-            DIFF_leftCenterDiff[height][cnt] = abs(DIFF_leftDiffPoint[height][cnt] - DIFF_leftDiffPoint[height + 1][CALK_cntLeftCenterValue[height + 1]]); // すでに検出した差分及び一行下との差分の差を求め、もっとも中心に近い左側差分を検証する
-            if (DIFF_leftCenterDiff[height][cnt] < CALK_nearCenterLeftdiff[height])                                                                        // もし過去に記録した中心との距離が最も近い差分位置よりも今回検証したときのほうが中心に近かったら
-            {
-                CALK_nearCenterLeftdiff[height] = DIFF_leftCenterDiff[height][cnt]; // 最も中心に近い差分の位置情報を更新する
-                CALK_cntLeftCenterValue[height] = cnt;                              // 何個目の場所が中心線なのかを記録する
-            }
-        }
-        for (int cnt = 0; cnt < DIFF_rightDiffCnt[height]; cnt++)//もしも一回も検出が行われていなかった場所があった場合
-        {
-            DIFF_rightCenterDiff[height][cnt] = abs(DIFF_rightDiffPoint[height][cnt] - DIFF_rightDiffPoint[height + 1][CALK_cntRightCenterValue[height + 1]]);
-            if (DIFF_rightCenterDiff[height][cnt] < CALK_nearCenterRightdiff[height])
-            {
-                CALK_nearCenterRightdiff[height] = DIFF_rightCenterDiff[height][cnt];
-                CALK_cntRightCenterValue[height] = cnt;
-            }
-        }
+        leftDeviation[y] = leftDeviation[startY];
+        rightDeviation[y] = rightDeviation[startY];
+        allDeviation[y] = allDeviation[startY];
     }
-
-    // この時点で、検出された多数の差分から最も中心に近い差分を記録
-
-    // あまりにも差分座標がずれすぎていた場合は、一個前の差分の座標を使用する
-    for (int height = IMAGE_BOTTOM_EDGE - 10; height > 0; height--)
-    {
-        if (abs(DIFF_leftDiffPoint[height][CALK_cntLeftCenterValue[height]] - DIFF_leftDiffPoint[height - 1][CALK_cntLeftCenterValue[height - 1]]) > DIFF_heightDeffParameter)//もしも検出された差分点がひとつ前の点と比べて10個分離れていた場合
-        {                                                                                                                                      
-            DIFF_leftDiffPoint[height - 1][CALK_cntLeftCenterValue[height - 1]] = DIFF_leftDiffPoint[height][CALK_cntLeftCenterValue[height]]; // 下で検出された差分点を割り当てる
-        }
-        if (abs(DIFF_rightDiffPoint[height][CALK_cntRightCenterValue[height]] - DIFF_rightDiffPoint[height - 1][CALK_cntRightCenterValue[height - 1]]) > DIFF_heightDeffParameter)//以下同
-        {
-            DIFF_rightDiffPoint[height - 1][CALK_cntRightCenterValue[height - 1]] = DIFF_rightDiffPoint[height][CALK_cntRightCenterValue[height]];
-        }
-    }
-
-    //この時点で差分がずれすぎていた場合の修正処置が完了
-    
-    //センターラインの変数へ右側と左側差分から求めたセンターラインの場所を保存する
-    allDeviation[IMAGE_HEIGHT - 1] = 0;
-    for (int height = IMAGE_HEIGHT - 2; height > 1; height--)//すべての高さの場所に対して
-    {
-        leftDeviation[height] = IMAGE_CENTER - DIFF_leftDiffPoint[height][CALK_cntLeftCenterValue[height]];//左側差分点の処理
-        rightDeviation[height] = IMAGE_CENTER - DIFF_rightDiffPoint[height][CALK_cntRightCenterValue[height]];//右側差分点の処理
-        allDeviation[height] = leftDeviation[height] + rightDeviation[height];//右と左の差分点の真ん中を求めて、センターラインを見つけて保存をする
-        if (abs(allDeviation[height + 1] - (IMAGE_CENTER - (DIFF_leftDiffPoint[height][CALK_cntLeftCenterValue[height]] + DIFF_rightDiffPoint[height][CALK_cntRightCenterValue[height]]) / 2)) < beforDeviationThreshold)
-        {
-            allDeviation[height] = IMAGE_CENTER - (DIFF_leftDiffPoint[height][CALK_cntLeftCenterValue[height]] + DIFF_rightDiffPoint[height][CALK_cntRightCenterValue[height]]) / 2;
-        }
-        else
-        {
-            allDeviation[height] = allDeviation[height + 1];//様子がおかしかったら、高さが一つ下のセンターラインの差分点をセンターライン変数に割り当てる
-        }
-    }
-    //ここまででallDevisionに対して偏差を割り当てることが完了
+    // ここまでで allDeviation に偏差を割り当てることが完了
 
     // 端を下の行からたどるので、途中でノイズの端を拾うと線が動いていなくても偏差が 1 フレームだけ跳び、舵が振られる
     // (実車 data0102: 線は同じ位置のまま 偏差 -3→16→-4、舵 0→-4→0)。中央値で単発の跳びを捨てる。遅れは最大 1 フレーム
@@ -4079,7 +3825,7 @@ void edgeTracerArrey(void)//偏差(allDivisionを作成する関数
     }
 
     // ---- 舵に使う偏差(steerDevNear / steerDevFar)。定義は TRACE_DEAD の上の説明 ----
-    // 上の deviationMedian23 / deviationMedianFar との違い: 縁が見えない行を「偏差 0」と読まず、見えている手前の行で代える。
+    // 上の deviationMedian23 / deviationMedianFar との違い: 線が見えない行は、引き継いだ値を使わず、見えている手前の行で代える。
     // 手前まで見えないときは直前の値を保つ。1 コマで大きく動く偏差は制限する。ふつうに見えているときの値は、上の中央値と同じ
     {
         int flags = 0;
